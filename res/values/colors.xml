@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- dark -->
+    <color name="bg">#131722</color>
+    <color name="bgdark">#0B0E16</color>
+    <color name="accent">#2962FF</color>
+    <!-- light palette (runtime colors come from Theme.java) -->
+    <color name="l_bg">#F4F6FA</color>
+    <color name="l_bgdark">#E7EBF2</color>
+    <color name="l_surface">#FFFFFF</color>
+    <color name="l_text">#131722</color>
+    <color name="l_sub">#5A6272</color>
+    <color name="l_line">#DFE3EB</color>
+</resources>

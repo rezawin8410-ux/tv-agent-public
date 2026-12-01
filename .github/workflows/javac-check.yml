@@ -1,0 +1,70 @@
+name: javac-check
+
+# Fast feedback loop: compile the Java sources ONLY (no aapt2/d8/zipalign/sign).
+# The full APK build still happens in build-apk.yml — this job just tells us
+# whether the sources compile, in ~1 minute instead of ~4.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tv-agent-javac
+  cancel-in-progress: true
+
+jobs:
+  javac:
+    runs-on: ubuntu-latest
+    env:
+      TV_COMPILE_API: "28"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show preinstalled SDK
+        run: ls -d "$ANDROID_HOME"/platforms/* "$ANDROID_HOME"/build-tools/* 2>/dev/null | tail -20
+
+      - name: Install platform 28
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" --install "platforms;android-${TV_COMPILE_API}" 2>&1 | tail -3
+          ls -l "$ANDROID_HOME/platforms/android-${TV_COMPILE_API}/android.jar"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Static gate
+        run: |
+          set -euo pipefail
+          python3 scripts/lint_structure.py
+          python3 scripts/lint_java.py src/app/tvagent
+          python3 scripts/check_routes.py
+          node --check assets/agent.js
+          python3 scripts/check_agent_js.py
+
+      - name: aapt2 resources (needed for R.java)
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          JAR="$ANDROID_HOME/platforms/android-${TV_COMPILE_API}/android.jar"
+          mkdir -p build/gen build/classes
+          "$BT/aapt2" compile --dir res -o build/res.zip
+          "$BT/aapt2" link -o build/base.apk -I "$JAR" \
+            --manifest AndroidManifest.xml -A assets \
+            --min-sdk-version 21 --target-sdk-version "${TV_COMPILE_API}" \
+            --java build/gen build/res.zip
+          ls build/gen
+
+      - name: javac
+        run: |
+          set -euo pipefail
+          JAR="$ANDROID_HOME/platforms/android-${TV_COMPILE_API}/android.jar"
+          find src -name '*.java' | sed 's|^|./|' > build/srcs.txt
+          find build/gen -name 'R.java' >> build/srcs.txt
+          javac --release 8 -nowarn -classpath "$JAR" -d build/classes -encoding UTF-8 @build/srcs.txt
+          echo "JAVAC OK: $(find build/classes -name '*.class' | wc -l) classes"

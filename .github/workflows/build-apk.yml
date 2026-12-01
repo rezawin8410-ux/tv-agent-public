@@ -1,0 +1,113 @@
+name: build-apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      compile_api:
+        description: "compileSdk / platform API level"
+        required: false
+        default: "28"
+
+concurrency:
+  group: tv-agent-build
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # needed to create the Release and upload its APK asset
+    env:
+      TV_COMPILE_API: "${{ github.event.inputs.compile_api || '28' }}"
+      TV_BT_VER: "34.0.0"
+      TV_KS_PASS: "${{ secrets.TV_KS_PASS }}"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show preinstalled SDK
+        run: ls -d "$ANDROID_HOME"/platforms/* "$ANDROID_HOME"/build-tools/* 2>/dev/null | tail -20
+
+      - name: Install platform + build-tools
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" --install "platforms;android-${TV_COMPILE_API}" "build-tools;${TV_BT_VER}" 2>&1 | tail -5
+          ls -l "$ANDROID_HOME/platforms/android-${TV_COMPILE_API}/android.jar"
+          ls "$ANDROID_HOME/build-tools/${TV_BT_VER}" | head -20
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Static gate (structure + asset integrity)
+        run: |
+          set -euo pipefail
+          python3 scripts/lint_structure.py
+          python3 scripts/lint_java.py src/app/tvagent
+          python3 scripts/check_routes.py
+          for f in assets/agent.js res/xml/a11y_config.xml AndroidManifest.xml ; do
+            test -s "$f" || { echo "FAIL empty $f"; exit 5; }
+            echo "OK  $f ($(wc -c < "$f") bytes)"
+          done
+          # agent.js is injected into every page: a syntax error there silently kills the whole
+          # TW library and every page endpoint. Logic lives in a .py file on purpose — an inline
+          # node -e regex broke on YAML->bash->node backslash escaping and lied in both directions.
+          node --check assets/agent.js
+          echo "OK  agent.js parses"
+          python3 scripts/check_agent_js.py
+          python3 scripts/gen_icons.py >/dev/null
+          echo "OK  icons: $(ls res/drawable/ic_*.xml | wc -l) vectors"
+          echo "-- static gate done"
+
+      - name: Build
+        run: bash scripts/ci_build.sh
+
+      - name: Verify gate
+        run: |
+          set +e
+          bash scripts/ci_verify.sh > out/verify-report.txt 2>&1
+          rc=$?
+          echo "$rc" > out/verify.rc
+          cat out/verify-report.txt
+          exit "$rc"
+
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          mkdir -p diag
+          for f in out/verify-report.txt out/verify.rc out/SHA256SUMS \
+                   build/badging.txt build/badging.err build/entries.txt \
+                   build/manifest.txt build/manifest.err build/res.txt build/res.err \
+                   build/dexdump.txt build/srcs.txt; do
+            if [ -f "$f" ]; then cp "$f" "diag/$(basename "$f")"; fi
+          done
+          # Print the report into the step log: Actions artifact quota is exhausted on this
+          # account, so the log is the only reliable channel for diagnostics.
+          echo "----- verify-report -----"; cat out/verify-report.txt || true
+
+      - name: Publish APK as Release asset
+        # Release assets do NOT consume the Actions artifact quota (which is full here).
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VER="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+          CODE="$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+          TAG="v${VER}-${CODE}"
+          APK="$(ls out/*.apk | head -1)"
+          echo "publishing $APK under tag $TAG"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete-asset "$TAG" "$(basename "$APK")" --repo "$GITHUB_REPOSITORY" --yes || true
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "TV Agent $VER (build $CODE)" \
+              --notes "بیلد خودکار از GitHub Actions. سورس v3.2: امنیت پل با توکن + جفت‌شدن یک‌بارمصرف، endpointهای هم‌سطح مرورگر مینیس (console/readable/backbone/links/tables/collect/setcookie/pdf/viewport)، رابط کارتی با آیکن‌های برداری، اعلان چسبان اختیاری (پیش‌فرض خاموش)." || true
+          fi
+          gh release upload "$TAG" "$APK" out/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
+            --jq '{tag:.tagName, assets:[.assets[]|{name,url,size}]}'
