@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TV Browser</string>
+    <string name="a11y_label">TV Agent Touch Bridge</string>
+    <string name="a11y_desc">Lets the on-device agent perform real taps, swipes and text entry inside TV Agent, exactly like a human finger. Enable this to give the agent full control of TradingView.</string>
+    <string name="sel_copy">Copy</string>
+    <string name="sel_search">Search for</string>
+    <string name="sel_share">Share</string>
+    <string name="browser_role_label">TV Agent</string>
+</resources>
