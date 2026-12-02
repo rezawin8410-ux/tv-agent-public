@@ -1,0 +1,33 @@
+(function(){
+  try {
+    if (window.__tvMediaSnifferRan) return;
+    window.__tvMediaSnifferRan = true;
+    var found = [];
+    var seen = {};
+    function pushItem(url, fmt, quality, label) {
+      if (!url || typeof url !== 'string') return;
+      if (url.indexOf('http') !== 0) return;
+      if (seen[url]) return;
+      seen[url] = true;
+      found.push({ url: url, format: fmt || 'MP4', quality: quality || 'Auto', title: label || document.title || 'Media Stream' });
+    }
+    document.querySelectorAll('video, source, audio').forEach(function(el) {
+      var u = el.currentSrc || el.src;
+      if (!u) return;
+      var low = u.toLowerCase();
+      var fmt = low.indexOf('.m3u8') >= 0 ? 'HLS' : (low.indexOf('.webm') >= 0 ? 'WEBM' : (low.indexOf('.mp3') >= 0 ? 'MP3' : 'MP4'));
+      pushItem(u, fmt, el.videoHeight ? (el.videoHeight + 'p') : 'HD', document.title);
+    });
+    document.querySelectorAll('a[href]').forEach(function(a) {
+      var u = a.href || '';
+      var low = u.toLowerCase();
+      if (/\.(mp4|m3u8|webm|mp3)(\?|$)/.test(low)) {
+        var fmt = low.indexOf('.m3u8') >= 0 ? 'HLS' : (low.indexOf('.webm') >= 0 ? 'WEBM' : (low.indexOf('.mp3') >= 0 ? 'MP3' : 'MP4'));
+        pushItem(u, fmt, 'Direct', (a.textContent || '').trim() || 'Stream Link');
+      }
+    });
+    if (found.length > 0 && window.TWNative && TWNative.event) {
+      TWNative.event('MEDIA ' + JSON.stringify(found.slice(0, 12)));
+    }
+  } catch (e) {}
+})();
