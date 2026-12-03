@@ -32,6 +32,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Global app state shared between the Activity, the HTTP bridge, Native AI Hub and the JS bridge. */
 public class App extends Application {
+    /** Advertised by /ping and /help. Keep in sync with android:versionName. */
+    public static final String VERSION = "4.9";
     public static volatile Context ctx;
     public static volatile MainActivity activity;
     public static volatile Handler main;
@@ -43,8 +45,13 @@ public class App extends Application {
     public static volatile float split = 0.55f;   // fraction of pane area given to top
     public static volatile boolean single = false;
 
-    /** "split" = dual-pane workspace, "browser" = multi-tab browser, "aihub" = native AI Hub. */
+    /** "split" = dual-pane workspace, "browser" = multi-tab browser, "aihub" = native AI Hub, "telegram" = Native TG, "instagram" = IG Lite. */
     public static volatile String mode = "browser";
+    public static volatile boolean netCapOn = false;
+    public static volatile boolean instaCleanFeed = true;
+    public static volatile boolean instaNoAutoplay = true;
+    public static volatile boolean instaDataSaver = true;
+    public static volatile String instaActiveTab = "feed";
     public static final java.util.ArrayList<Tab> tabs = new java.util.ArrayList<>();
     public static final ArrayDeque<Tab> closedTabs = new ArrayDeque<>();
     public static volatile int activeTab = -1;
@@ -161,7 +168,13 @@ public class App extends Application {
         }
     }
 
+    /** Per-request logging. Off by default: a page like TradingView issues hundreds
+     *  of requests and the string churn + lock was measurable on a 1.8 GB device.
+     *  Turn it on with POST /config {"netlog":true} when you actually need it. */
+    public static volatile boolean netlogOn = false;
+
     public static void req(String s) {
+        if (!netlogOn) return;
         reqs.addLast(System.currentTimeMillis() + " " + s);
         if (reqs.size() > 320) {
             while (reqs.size() > 300) reqs.pollFirst();
@@ -348,6 +361,9 @@ public class App extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        // Installed before anything else: a failure inside this method would
+        // otherwise leave no trace we can reach from the device.
+        try { CrashLog.install(this); } catch (Throwable ignored) { }
         ctx = this;
         main = new Handler(Looper.getMainLooper());
         prefs = getSharedPreferences("tv", MODE_PRIVATE);
@@ -378,7 +394,18 @@ public class App extends Application {
             evalToken = newToken();
             prefs.edit().putString("evalToken", evalToken).apply();
         }
+        // Each live WebView costs ~40-80 MB; five of them on a 1.8 GB phone pushed
+        // the device into swap and made everything unresponsive.
+        if (lowRamDevice) {
+            maxKeepAlive = Math.min(maxKeepAlive, 2);
+            // LAYER_TYPE_HARDWARE on this GPU costs more than it saves: a
+            // full-screen WebView in a hardware layer drops frames and eats VRAM.
+            turboMode = false;
+        }
         Store.load();
+        StealthEngine.load(prefs);
+        TransferEngine.load(this);
+        TelegramHub.load(this);
         ProTools.init(this);
         Theme.applyTheme(this);
         new Thread(() -> AiHub.init(App.this), "aihub-init").start();
@@ -413,13 +440,18 @@ public class App extends Application {
     }
 
     public static Pane pane(String name) {
-        if ("browser".equals(mode) || "aihub".equals(mode)) return browserPane;
+        if ("popup".equals(name)) return popupPane;
+        if ("instagram".equals(name) || "insta".equals(name)) return instaPane;
+        if ("browser".equals(mode) || "aihub".equals(mode) || "telegram".equals(mode)) return browserPane;
+        if ("instagram".equals(mode)) return instaPane;
         if ("bottom".equals(name) && bottom != null) return bottom;
         return top;
     }
     public static Pane focused() { return pane(focus); }
 
     public static final Pane browserPane = new Pane("top", "", false);
+    public static final Pane popupPane = new Pane("popup", "", false);
+    public static final Pane instaPane = new Pane("instagram", "https://www.instagram.com/", false);
 
     public static Tab tab(int id) {
         synchronized (tabs) { for (Tab t : tabs) if (t.id == id) return t; }

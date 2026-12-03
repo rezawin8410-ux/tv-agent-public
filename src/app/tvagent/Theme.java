@@ -238,6 +238,30 @@ public class Theme {
         return row;
     }
 
+    /** Interactive iOS-style grouped tile row with a trailing per-section settings gear button. */
+    public static LinearLayout tileWithGear(Context c, int iconRes, String title, String sub,
+                                            int iconColor, View.OnClickListener l,
+                                            View.OnClickListener gearClick) {
+        LinearLayout row = tile(c, iconRes, title, sub, iconColor, l);
+        if (gearClick != null) {
+            ImageView gear = new ImageView(c);
+            gear.setImageResource(R.drawable.ic_sliders);
+            gear.setColorFilter(MUTED);
+            gear.setContentDescription(L10n.tr("settings"));
+            gear.setClickable(true);
+            gear.setFocusable(true);
+            gear.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            pad(gear, dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8));
+            gear.setBackground(pressable(fill(SURFACE, 15, c)));
+            springTouch(gear);
+            gear.setOnClickListener(gearClick);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(c, 32), dp(c, 32));
+            glp.leftMargin = dp(c, 8);
+            row.addView(gear, glp);
+        }
+        return row;
+    }
+
     /** Centered iOS sheet grab handle. */
     public static View grabber(Context c) {
         View g = new View(c);

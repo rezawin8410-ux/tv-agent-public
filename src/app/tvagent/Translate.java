@@ -46,9 +46,34 @@ public class Translate {
      * Builds the proxied URL for a page. Returns null when the URL is not a plain
      * http(s) page (file:, data:, about: cannot be translated this way).
      */
+    /**
+     * Hosts that must NOT be proxied through translate.goog.
+     *
+     * Translating an authenticated Google app (AI Studio, Gmail, Gemini, …) breaks
+     * it: the page is served from <host>.translate.goog, so the app's own cookies,
+     * service workers and OAuth flow no longer match the origin. That is how a
+     * working AI Studio session turns into "sign in again" and a blank app.
+     */
+    private static final String[] AUTH_HOSTS = {
+            "google.com", "googleapis.com", "gstatic.com", "youtube.com",
+            "accounts.google.com", "myaccount.google.com"
+    };
+
+    public static boolean isAuthDomain(String url) {
+        try {
+            String host = Uri.parse(url).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(java.util.Locale.US);
+            for (String h : AUTH_HOSTS) if (host.equals(h) || host.endsWith("." + h)) return true;
+            return false;
+        } catch (Exception e) { return false; }
+    }
+
     public static String proxied(String url, String targetLang) {
         if (url == null) return null;
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
+        // Never proxy an authenticated Google property — it kills the session.
+        if (isAuthDomain(url)) return null;
         String tl = targetLang == null || targetLang.isEmpty() ? "fa" : targetLang;
         try {
             Uri u = Uri.parse(url);

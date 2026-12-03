@@ -26,20 +26,46 @@ public class AgentA11y extends AccessibilityService {
      * for content the page does not expose to JavaScript (canvas, native dialogs,
      * PDF viewers). Only a bounded amount is kept — a full tree would be huge.
      */
+    /**
+     * Throttled. Walking the window tree on EVERY accessibility event pegged the
+     * CPU on this phone (content-change events fire dozens of times per second),
+     * which made the whole device unresponsive. Now: at most one walk every
+     * 1.2s, never two at once, bounded to 120 nodes, and no per-event logging.
+     */
+    private static final java.util.concurrent.atomic.AtomicBoolean walkBusy =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static volatile long lastWalkAt = 0;
+    private static volatile long lastEventLogAt = 0;
+
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null) return;
+        long now = System.currentTimeMillis();
+        // only window switches are worth a log line, and only once a second
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && now - lastEventLogAt > 1000) {
+            lastEventLogAt = now;
+            try {
+                String cls = e.getClassName() == null ? "" : e.getClassName().toString();
+                App.event("a11y window " + cls);
+            } catch (Exception ignored) { }
+        }
+        if (now - lastWalkAt < 1200) return;
+        if (!walkBusy.compareAndSet(false, true)) return;
+        lastWalkAt = now;
         try {
-            String t = e.getText() == null ? "" : e.getText().toString();
-            String cls = e.getClassName() == null ? "" : e.getClassName().toString();
-            App.event("a11y " + e.getEventType() + " " + cls + (t.isEmpty() ? "" : " \"" + t + "\""));
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return;
+            java.util.ArrayList<String> tmp = new java.util.ArrayList<>();
+            collect(root, 0, tmp, 120);
             synchronized (treeLock) {
                 lastTree.clear();
-                collect(root, 0, lastTree, 400);
+                lastTree.addAll(tmp);
                 lastTreeAt = System.currentTimeMillis();
             }
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        } finally {
+            walkBusy.set(false);
+        }
     }
     @Override public void onInterrupt() { }
 
@@ -102,8 +128,10 @@ public class AgentA11y extends AccessibilityService {
     }
 
     public boolean tap(float x, float y) {
-        Path p = new Path(); p.moveTo(x, y);
-        return stroke(p, 0, 80);
+        float tx = StealthEngine.jitterCoord(x, 2.5f);
+        float ty = StealthEngine.jitterCoord(y, 2.5f);
+        Path p = new Path(); p.moveTo(tx, ty);
+        return stroke(p, 0, StealthEngine.randDurationMs(78, 36));
     }
 
     /** Two-finger pinch around (x,y). factor > 1 zooms in, < 1 zooms out. */
@@ -127,13 +155,23 @@ public class AgentA11y extends AccessibilityService {
     }
 
     public boolean longPress(float x, float y, long ms) {
-        Path p = new Path(); p.moveTo(x, y);
+        float tx = StealthEngine.jitterCoord(x, 2.0f);
+        float ty = StealthEngine.jitterCoord(y, 2.0f);
+        Path p = new Path(); p.moveTo(tx, ty);
         return stroke(p, 0, Math.max(300, ms));
     }
 
     public boolean swipe(float x1, float y1, float x2, float y2, long ms) {
-        Path p = new Path(); p.moveTo(x1, y1); p.lineTo(x2, y2);
-        return stroke(p, 0, Math.max(50, ms));
+        Path p = new Path();
+        p.moveTo(x1, y1);
+        if (StealthEngine.humanSwipe) {
+            float mx = (x1 + x2) * 0.5f + StealthEngine.jitterCoord(0f, 18f);
+            float my = (y1 + y2) * 0.5f + StealthEngine.jitterCoord(0f, 18f);
+            p.quadTo(Math.max(1f, mx), Math.max(1f, my), x2, y2);
+        } else {
+            p.lineTo(x2, y2);
+        }
+        return stroke(p, 0, Math.max(50, StealthEngine.randDurationMs(ms, 40)));
     }
 
     /** Types into the currently focused input via ACTION_SET_TEXT (real framework input). */
@@ -146,6 +184,65 @@ public class AgentA11y extends AccessibilityService {
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
         return focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+    }
+
+    /** Direct semantic AccessibilityNodeInfo action by text, contentDescription, or viewIdResourceName. */
+    public boolean nodeAction(String query, String by, String action, String textArg) {
+        if (instance == null || query == null || query.isEmpty()) return false;
+        AccessibilityNodeInfo root = instance.getRootInActiveWindow();
+        if (root == null) return false;
+        AccessibilityNodeInfo match = findMatchingNode(root, query.toLowerCase(java.util.Locale.US), by == null ? "text" : by);
+        if (match == null) {
+            try { root.recycle(); } catch (Throwable ignored) {}
+            return false;
+        }
+        boolean res = false;
+        try {
+            String act = action == null ? "click" : action.toLowerCase(java.util.Locale.US);
+            if ("longclick".equals(act) || "long_click".equals(act)) {
+                res = match.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
+            } else if ("settext".equals(act) || "set_text".equals(act) || "type".equals(act)) {
+                Bundle args = new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textArg == null ? "" : textArg);
+                res = match.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            } else if ("focus".equals(act)) {
+                res = match.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            } else {
+                AccessibilityNodeInfo cur = match;
+                while (cur != null && !cur.isClickable()) {
+                    cur = cur.getParent();
+                }
+                res = (cur != null ? cur : match).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+        } finally {
+            try { match.recycle(); } catch (Throwable ignored) {}
+            try { root.recycle(); } catch (Throwable ignored) {}
+        }
+        return res;
+    }
+
+    private AccessibilityNodeInfo findMatchingNode(AccessibilityNodeInfo n, String qLow, String by) {
+        if (n == null) return null;
+        String val = "";
+        if ("desc".equals(by)) {
+            val = n.getContentDescription() == null ? "" : n.getContentDescription().toString();
+        } else if ("viewId".equals(by) || "id".equals(by)) {
+            val = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName();
+        } else {
+            String t = n.getText() == null ? "" : n.getText().toString();
+            String d = n.getContentDescription() == null ? "" : n.getContentDescription().toString();
+            val = !t.isEmpty() ? t : d;
+        }
+        if (!val.isEmpty() && val.toLowerCase(java.util.Locale.US).contains(qLow)) return n;
+        int cnt = n.getChildCount();
+        for (int i = 0; i < cnt; i++) {
+            AccessibilityNodeInfo ch = n.getChild(i);
+            if (ch == null) continue;
+            AccessibilityNodeInfo found = findMatchingNode(ch, qLow, by);
+            if (found != null) return found;
+            try { ch.recycle(); } catch (Throwable ignored) {}
+        }
+        return null;
     }
 
     public boolean global(String name) {

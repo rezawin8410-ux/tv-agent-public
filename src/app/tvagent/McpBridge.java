@@ -237,6 +237,62 @@ public class McpBridge {
                         .put("pane", prop("string", "top|bottom")), null));
         a.put(tool("tv_cli", "Export a zero-dependency Python3 CLI client pre-bound to port 28765.",
                 new JSONObject(), null));
+        a.put(tool("tv_stealth", "Read or configure Anti-Bot Stealth Engine (cleanMobileUa, hideWebdriver, hideTw, earlyInject, stripXrw, challengeSafe, humanJitter, humanSwipe).",
+                new JSONObject().put("cleanMobileUa", prop("boolean", "strip WebView ; wv marker"))
+                        .put("hideWebdriver", prop("boolean", "spoof navigator.webdriver & userAgentData"))
+                        .put("hideTw", prop("boolean", "make window.TW non-enumerable"))
+                        .put("earlyInject", prop("boolean", "inject stealth onPageStarted"))
+                        .put("stripXrw", prop("boolean", "suppress X-Requested-With header"))
+                        .put("challengeSafe", prop("boolean", "pause automation on CAPTCHA/Cloudflare"))
+                        .put("humanJitter", prop("boolean", "add subtle touch jitter"))
+                        .put("humanSwipe", prop("boolean", "use curved Bezier swipes")), null));
+        a.put(tool("tv_transfer", "Manage Turbo Multi-Thread Range Downloads (start, pause, resume, cancel, remove, configure threads/Wi-Fi/EXIF/subdir).",
+                new JSONObject().put("action", prop("string", "start|pause|resume|cancel|remove|list"))
+                        .put("id", prop("string", "task id"))
+                        .put("url", prop("string", "download URL"))
+                        .put("filename", prop("string", "target filename"))
+                        .put("threads", prop("integer", "1-8 parallel chunks")), null));
+        a.put(tool("tv_upload", "Stage upload bytes or send multipart HTTP file uploads with automatic JPEG EXIF privacy stripping.",
+                new JSONObject().put("action", prop("string", "list|clear"))
+                        .put("targetUrl", prop("string", "HTTP upload endpoint"))
+                        .put("file", prop("string", "workspace or download filename"))
+                        .put("name", prop("string", "staged file name"))
+                        .put("text", prop("string", "UTF-8 payload"))
+                        .put("base64", prop("string", "base64 bytes"))
+                        .put("stripExif", prop("boolean", "strip JPEG EXIF metadata")), null));
+        a.put(tool("tv_popup", "Inspect or interact with the active OAuth / window.open popup WebView.",
+                new JSONObject().put("op", prop("string", "status|eval|click|type|close"))
+                        .put("selector", prop("string", "CSS selector"))
+                        .put("text", prop("string", "text or click target"))
+                        .put("js", prop("string", "JS snippet")), null));
+        a.put(tool("tv_a11y_action", "Perform semantic AccessibilityNodeInfo click/longclick/type/focus on native OS dialogs, WebViews, or overlays.",
+                new JSONObject().put("query", prop("string", "visible text, description, or viewId"))
+                        .put("by", prop("string", "text|desc|viewId"))
+                        .put("action", prop("string", "click|longclick|type|focus"))
+                        .put("input", prop("string", "text for type action")), new String[]{ "query" }));
+        a.put(tool("tv_macro", "Manage or run multi-step Macro automation workflows (goto, sleep, tap, type, eval).",
+                new JSONObject().put("action", prop("string", "list|upsert|delete|run"))
+                        .put("id", prop("string", "macro id"))
+                        .put("name", prop("string", "macro name"))
+                        .put("steps", prop("array", "array of macro step objects")), null));
+        a.put(tool("tv_session", "Save, restore, list, or delete named browser cookie + localStorage session profiles.",
+                new JSONObject().put("action", prop("string", "list|save|restore|delete"))
+                        .put("name", prop("string", "profile name"))
+                        .put("id", prop("string", "session id"))
+                        .put("url", prop("string", "target origin URL")), null));
+        a.put(tool("tv_tg", "Interact with Native Telegram Hub (Bot API verify/sync/send/chats + TDLib native status).",
+                new JSONObject().put("op", prop("string", "status|verify|sync|send|addChat|chats|messages|config"))
+                        .put("chatId", prop("string", "chat id or @username"))
+                        .put("text", prop("string", "message text"))
+                        .put("preferredMode", prop("string", "bot|tdlib|web")), null));
+        a.put(tool("tv_insta", "Control Instagram Lite app-shell mode, bottom tab, clean-feed, no-autoplay, and data saver.",
+                new JSONObject().put("open", prop("boolean", "switch UI to instagram mode"))
+                        .put("tab", prop("string", "feed|explore|reels|dm|saved"))
+                        .put("cleanFeed", prop("boolean", "hide sponsored/suggested cards"))
+                        .put("noAutoplay", prop("boolean", "pause auto-playing video/reels"))
+                        .put("dataSaver", prop("boolean", "enable lighter data loading")), null));
+        a.put(tool("tv_mcp_config", "Return ready-to-paste MCP server JSON config and CLI command.",
+                new JSONObject(), null));
         synchronized (ProTools.recipes) {
             for (ProTools.SiteRecipe sr : ProTools.recipes) {
                 a.put(tool("recipe_" + sr.name, "Run dynamic Site Recipe API '" + sr.name + "' on " + sr.url,
@@ -332,6 +388,16 @@ public class McpBridge {
         if (name.equals("tv_presets")) return new String[]{ "/presets", args.toString() };
         if (name.equals("tv_ai")) return new String[]{ "/ai", args.toString() };
         if (name.equals("tv_cli")) return new String[]{ "/cli", args.toString() };
+        if (name.equals("tv_stealth")) return new String[]{ "/stealth", args.toString() };
+        if (name.equals("tv_transfer")) return new String[]{ "/transfer", args.toString() };
+        if (name.equals("tv_upload")) return new String[]{ "/upload", args.toString() };
+        if (name.equals("tv_popup")) return new String[]{ "/popup", args.toString() };
+        if (name.equals("tv_a11y_action")) return new String[]{ "/a11y", args.toString() };
+        if (name.equals("tv_macro")) return new String[]{ "/macro", args.toString() };
+        if (name.equals("tv_session")) return new String[]{ "/session", args.toString() };
+        if (name.equals("tv_tg")) return new String[]{ "/tg", args.toString() };
+        if (name.equals("tv_insta")) return new String[]{ "/insta", args.toString() };
+        if (name.equals("tv_mcp_config")) return new String[]{ "/mcp_config", args.toString() };
         if (name.startsWith("recipe_")) {
             try {
                 JSONObject p = new JSONObject(args.toString());
@@ -367,7 +433,7 @@ public class McpBridge {
                 caps.put("tools", new JSONObject().put("listChanged", false));
                 JSONObject info = new JSONObject();
                 info.put("name", "tv-agent");
-                info.put("version", "4.8");
+                info.put("version", "4.9");
                 JSONObject r = new JSONObject();
                 r.put("protocolVersion", PROTOCOL_VERSION);
                 r.put("capabilities", caps);

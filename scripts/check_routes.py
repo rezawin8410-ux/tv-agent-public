@@ -31,6 +31,7 @@ REQUIRED = [
     "/scripts", "/tts", "/perf",
     "/notes", "/files", "/readlater", "/rss", "/monitor", "/clipboard", "/notify", "/network", "/webapp",
     "/recipes", "/xhr", "/context", "/snippets", "/presets", "/ai", "/cli",
+    "/stealth", "/transfer", "/upload", "/popup", "/a11y", "/macro", "/session", "/tg", "/insta", "/mcp_config",
 ]
 
 # Routes handled OUTSIDE the main switch (special transports).

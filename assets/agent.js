@@ -98,21 +98,23 @@
     return true;
   };
 
-  /* React-safe value setting + input/change events. */
-  TW.type = function (s, text) {
+  /* React-safe value setting + input/change events (+ optional human cadence). */
+  TW.type = function (s, text, opts) {
     var e = s ? el(s) : document.activeElement;
     if (!e) return false;
     if (e.focus) e.focus();
+    var str = String(text == null ? '' : text);
     if (e.isContentEditable) {
-      e.textContent = text;
-      e.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+      e.textContent = str;
+      e.dispatchEvent(new InputEvent('input', { bubbles: true, data: str, inputType: 'insertText' }));
       return true;
     }
     var proto = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     var setter = Object.getOwnPropertyDescriptor(proto, 'value');
-    if (setter && setter.set) setter.set.call(e, text); else e.value = text;
+    if (setter && setter.set) setter.set.call(e, str); else e.value = str;
     e.dispatchEvent(new Event('input', { bubbles: true }));
     e.dispatchEvent(new Event('change', { bubbles: true }));
+    if (opts && opts.submit) TW.press('Enter');
     return true;
   };
 
@@ -482,7 +484,7 @@
       this.addEventListener('loadend', function () {
         try {
           if (x.status === 0 || x.status >= 400) TWNative.event('NETFAIL XHR ' + x.__tw + ' status=' + x.status);
-          if (x.__twUrl && x.__twUrl.indexOf('http') === 0) {
+          if (window.__twNetCapOn && x.__twUrl && x.__twUrl.indexOf('http') === 0) {
             TWNative.event('NETCAP ' + JSON.stringify({
               kind: 'xhr', method: x.__twM || 'GET', url: x.__twUrl,
               status: x.status || 0, headers: x.__twHdr || {}, body: bodySlice
@@ -498,18 +500,22 @@
       var url = typeof a0 === 'string' ? a0 : (a0 && a0.url) || '';
       var method = (opts.method || (a0 && a0.method) || 'GET').toUpperCase();
       var reqBody = '';
-      try { if (typeof opts.body === 'string') reqBody = opts.body.slice(0, 300); } catch (e) {}
+      if (window.__twNetCapOn) {
+        try { if (typeof opts.body === 'string') reqBody = opts.body.slice(0, 300); } catch (e) {}
+      }
       return F.apply(this, arguments).then(function (r) {
         if (r.status >= 400) try { TWNative.event('NETFAIL fetch ' + String(url).slice(0, 160) + ' status=' + r.status); } catch (e) {}
-        try {
-          if (String(url).indexOf('http') === 0) {
-            TWNative.event('NETCAP ' + JSON.stringify({
-              kind: 'fetch', method: method, url: String(url).slice(0, 420),
-              status: r.status || 0, headers: opts.headers && typeof opts.headers === 'object' ? opts.headers : {},
-              body: reqBody
-            }));
-          }
-        } catch (e) {}
+        if (window.__twNetCapOn) {
+          try {
+            if (String(url).indexOf('http') === 0) {
+              TWNative.event('NETCAP ' + JSON.stringify({
+                kind: 'fetch', method: method, url: String(url).slice(0, 420),
+                status: r.status || 0, headers: opts.headers && typeof opts.headers === 'object' ? opts.headers : {},
+                body: reqBody
+              }));
+            }
+          } catch (e) {}
+        }
         return r;
       }, function (e) {
         try { TWNative.event('NETFAIL fetch ' + String(url).slice(0, 160) + ' ' + String(e)); } catch (_) {}
@@ -936,5 +942,8 @@
   };
 
   window.TW = TW;
+  if (window.__twHideTw) {
+    try { Object.defineProperty(window, 'TW', { value: TW, enumerable: false, configurable: true, writable: true }); } catch (e) {}
+  }
   try { TWNative.event('agent injected ' + location.href.slice(0, 120)); } catch (e) {}
 })();

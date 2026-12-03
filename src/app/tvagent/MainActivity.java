@@ -62,11 +62,12 @@ public class MainActivity extends Activity {
     private LinearLayout chipsBox, modeSegBox;
     private TextView shieldBadge;
     private ProgressBar progress;
-    private FrameLayout content, tabBox, fullscreenBox, aiHubBox;
+    private FrameLayout content, tabBox, fullscreenBox, aiHubBox, telegramBox, instaBox;
     private LinearLayout splitRoot;
     private FrameLayout topBox, bottomBox;
     private TextView divider;
     private ValueCallback<Uri[]> filePathCallback;
+    private boolean fileAllowMultiple = false;
     private static final int FILE_REQ = 1001;
     private float dragStartY; private int dragStartH; private long lastDivTap;
     private String baseUa;
@@ -89,6 +90,7 @@ public class MainActivity extends Activity {
     private android.speech.tts.TextToSpeech ttsEngine;
     public volatile boolean ttsActive = false;
     public volatile boolean autoScrollActive = false;
+    public volatile boolean challengeDetected = false;
 
     private static final java.util.HashSet<String> TRACKER_HOSTS = new java.util.HashSet<>(
         java.util.Arrays.asList(
@@ -176,7 +178,7 @@ public class MainActivity extends Activity {
         LinearLayout l = dialogList();
         TextView preview = Theme.text(this, shared.length() > 260 ? shared.substring(0, 260) + "…" : shared, Theme.MUTED, 12f);
         Theme.pad(preview, dp(10), dp(4), dp(10), dp(10));
-        l.addView(preview);
+        addSafely(l, preview);
         addRow(l, rowX(L10n.tr("translate_sel"), Translate.label(App.translateLang), "🌐", Theme.ACCENT, v -> {
             dismissSheet();
             setMode("browser");
@@ -199,8 +201,8 @@ public class MainActivity extends Activity {
             newTab(searchUrl(shared), false);
         }, null));
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("app_name"), R.drawable.ic_share, v -> dismissSheet()));
-        body.addView(scroll(l));
+        addSafely(body, Theme.header(this, L10n.tr("app_name"), R.drawable.ic_share, v -> dismissSheet()));
+        addSafely(body, scroll(l));
         cardDialog(body);
     }
 
@@ -232,33 +234,36 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) islandBar.setElevation(Theme.dp(this, 6));
         Theme.pad(islandBar, Theme.dp(this, 8), Theme.dp(this, 4), Theme.dp(this, 8), Theme.dp(this, 4));
 
+        android.widget.HorizontalScrollView modeScroll = new android.widget.HorizontalScrollView(this);
+        modeScroll.setHorizontalScrollBarEnabled(false);
         modeSegBox = new LinearLayout(this);
         modeSegBox.setOrientation(LinearLayout.HORIZONTAL);
         modeSegBox.setGravity(Gravity.CENTER_VERTICAL);
-        islandBar.addView(modeSegBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addSafely(modeScroll, modeSegBox);
+        addSafely(islandBar, modeScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         shieldBadge = Theme.chip(this, "0", Theme.SUCCESS, Theme.SURFACE2);
         shieldBadge.setClickable(true);
         shieldBadge.setOnClickListener(v -> siteInfoDialog());
         Theme.springTouch(shieldBadge);
-        islandBar.addView(shieldBadge);
+        addSafely(islandBar, shieldBadge);
 
         chipsBox = new LinearLayout(this);
         chipsBox.setOrientation(LinearLayout.HORIZONTAL);
         chipsBox.setGravity(Gravity.CENTER_VERTICAL);
-        islandBar.addView(chipsBox);
+        addSafely(islandBar, chipsBox);
 
         LinearLayout.LayoutParams islandLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(this, 40));
         islandLp.setMargins(Theme.dp(this, 10), Theme.dp(this, 6), Theme.dp(this, 10), Theme.dp(this, 4));
-        root.addView(islandBar, islandLp);
+        addSafely(root, islandBar, islandLp);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         progress.setVisibility(View.GONE);
         if (android.os.Build.VERSION.SDK_INT >= 21)
             progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.ACCENT));
-        root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(this, 2)));
+        addSafely(root, progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(this, 2)));
 
         content = new FrameLayout(this);
         splitRoot = new LinearLayout(this);
@@ -278,15 +283,19 @@ public class MainActivity extends Activity {
             divider.setText("⋯⋯⋯");
         }
         setupDivider();
-        splitRoot.addView(topBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
-        splitRoot.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16)));
-        splitRoot.addView(bottomBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addSafely(splitRoot, topBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
+        addSafely(splitRoot, divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16)));
+        addSafely(splitRoot, bottomBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         tabBox = new FrameLayout(this);
         aiHubBox = new FrameLayout(this);
-        content.addView(splitRoot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        content.addView(tabBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        content.addView(aiHubBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        telegramBox = new FrameLayout(this);
+        instaBox = new FrameLayout(this);
+        addSafely(content, splitRoot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(content, tabBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(content, aiHubBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(content, telegramBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(content, instaBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(root, content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Minimal Zenith / Soul Customizable Dock & Omnibox
         bar = new LinearLayout(this);
@@ -311,7 +320,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lip = new LinearLayout.LayoutParams(Theme.dp(this, 14), Theme.dp(this, 14));
         lip.rightMargin = Theme.dp(this, 6);
         lockIcon.setLayoutParams(lip);
-        pillBox.addView(lockIcon);
+        addSafely(pillBox, lockIcon);
 
         addr = new EditText(this);
         addr.setTextColor(Theme.TEXT);
@@ -331,7 +340,7 @@ public class MainActivity extends Activity {
             }
             return false;
         });
-        pillBox.addView(addr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        addSafely(pillBox, addr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         aiBtn = Theme.iconBtn(this, R.drawable.ic_bolt, L10n.tr("ai_hub"), v -> setMode("aihub"));
         tabsBtn = Theme.iconBtn(this, R.drawable.ic_tabs, L10n.tr("tabs"), v -> tabSwitcher());
@@ -340,14 +349,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(this, 46));
         barLp.setMargins(Theme.dp(this, 10), Theme.dp(this, 4), Theme.dp(this, 10), Theme.dp(this, 6));
-        root.addView(bar, barLp);
+        addSafely(root, bar, barLp);
         syncBarPosition();
         syncFloatingOrb();
 
         fullscreenBox = new FrameLayout(this);
         fullscreenBox.setBackgroundColor(Color.BLACK);
         fullscreenBox.setVisibility(View.GONE);
-        root.addView(fullscreenBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(root, fullscreenBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
         if ("split".equals(App.mode)) {
@@ -377,12 +386,16 @@ public class MainActivity extends Activity {
     public void setMode(String m) {
         if ("aihub".equals(m)) App.mode = "aihub";
         else if ("browser".equals(m)) App.mode = "browser";
+        else if ("telegram".equals(m) || "tg".equals(m)) App.mode = "telegram";
+        else if ("instagram".equals(m) || "insta".equals(m) || "ig".equals(m)) App.mode = "instagram";
         else App.mode = "split";
         Store.saveSettings();
         boolean browser = "browser".equals(App.mode);
         boolean aihub = "aihub".equals(App.mode);
+        boolean tg = "telegram".equals(App.mode);
+        boolean ig = "instagram".equals(App.mode);
         boolean split = "split".equals(App.mode);
-        if (browser || aihub) {
+        if (!split) {
             for (Pane p : new Pane[]{ App.top, App.bottom }) {
                 if (p.wv != null) {
                     if (p.wv.getUrl() != null) p.lastUrl = p.wv.getUrl();
@@ -396,8 +409,12 @@ public class MainActivity extends Activity {
                 Tab t = App.activeTab();
                 if (t == null) newTab("", false);
                 else activateTab(t.id);
-            } else {
+            } else if (aihub) {
                 renderAiHubScreen();
+            } else if (tg) {
+                renderTelegramScreen();
+            } else if (ig) {
+                renderInstagramScreen();
             }
         } else {
             if (App.top.wv == null) { attach(App.top, createWebView(App.top)); loadInitial(App.top); }
@@ -406,12 +423,15 @@ public class MainActivity extends Activity {
         splitRoot.setVisibility(split ? View.VISIBLE : View.GONE);
         tabBox.setVisibility(browser ? View.VISIBLE : View.GONE);
         aiHubBox.setVisibility(aihub ? View.VISIBLE : View.GONE);
-        tabsBtn.setVisibility(aihub ? View.GONE : View.VISIBLE);
+        telegramBox.setVisibility(tg ? View.VISIBLE : View.GONE);
+        instaBox.setVisibility(ig ? View.VISIBLE : View.GONE);
+        tabsBtn.setVisibility((aihub || tg) ? View.GONE : View.VISIBLE);
         updateBar();
     }
 
     private WebView currentWeb() {
         if ("browser".equals(App.mode)) { Tab t = App.activeTab(); return t != null ? t.wv : null; }
+        if ("instagram".equals(App.mode)) return App.instaPane.wv;
         return App.focused().wv;
     }
 
@@ -435,7 +455,7 @@ public class MainActivity extends Activity {
 
     /** Rebuilds the status chips: port, touch bridge, agent bridge, tab/pane count. */
     private void setChip(String label, int fg, int bg) {
-        chipsBox.addView(Theme.chip(this, label, fg, bg));
+        addSafely(chipsBox, Theme.chip(this, label, fg, bg));
     }
 
     void updateBar() {
@@ -446,23 +466,25 @@ public class MainActivity extends Activity {
             String[][] modes = new String[][]{
                 { "browser", L10n.tr("mode_browser") },
                 { "split", L10n.tr("mode_split") },
-                { "aihub", L10n.tr("mode_aihub") }
+                { "aihub", L10n.tr("mode_aihub") },
+                { "telegram", L10n.tr("mode_tg") },
+                { "instagram", L10n.tr("mode_ig") }
             };
             for (final String[] m : modes) {
                 boolean act = m[0].equals(App.mode);
-                TextView seg = Theme.text(this, m[1], act ? Color.WHITE : Theme.MUTED, 11.5f);
+                TextView seg = Theme.text(this, m[1], act ? Color.WHITE : Theme.MUTED, 11f);
                 seg.setTypeface(Typeface.create("sans-serif-medium", act ? Typeface.BOLD : Typeface.NORMAL));
                 seg.setGravity(Gravity.CENTER);
                 seg.setSingleLine(true);
-                Theme.pad(seg, dp(10), dp(5), dp(10), dp(5));
+                Theme.pad(seg, dp(8), dp(5), dp(8), dp(5));
                 seg.setBackground(Theme.pressable(Theme.card(act ? Theme.ACCENT : 0, 0, 14, this)));
                 seg.setClickable(true);
                 seg.setOnClickListener(v -> setMode(m[0]));
                 Theme.springTouch(seg);
                 LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                slp.rightMargin = dp(4);
-                modeSegBox.addView(seg, slp);
+                slp.rightMargin = dp(3);
+                addSafely(modeSegBox, seg, slp);
             }
         }
 
@@ -480,6 +502,7 @@ public class MainActivity extends Activity {
             Tab t = App.activeTab();
             String targetUrl = t == null || t.url == null ? "" : t.url;
             if (!addr.hasFocus() && !targetUrl.equals(addr.getText().toString())) addr.setText(targetUrl);
+            addr.setHint(L10n.tr("search_or_url"));
             setChip(String.valueOf(App.tabs.size()), Theme.MUTED, Theme.SURFACE2);
             lockIcon.setColorFilter(t != null && t.url != null && t.url.startsWith("https://") ? Theme.SUCCESS : Theme.MUTED);
         } else if ("aihub".equals(App.mode)) {
@@ -487,6 +510,15 @@ public class MainActivity extends Activity {
             addr.setHint(L10n.tr("ai_search_hint"));
             setChip(String.valueOf(AiHub.cachedCount()), Theme.ACCENT, Theme.SURFACE2);
             lockIcon.setColorFilter(Theme.ACCENT);
+        } else if ("telegram".equals(App.mode)) {
+            if (!addr.hasFocus()) addr.setText("tg://native/" + TelegramHub.preferredMode);
+            setChip(TelegramHub.tdlibLoaded ? "TDLib" : "BotAPI", Theme.ACCENT, Theme.SURFACE2);
+            lockIcon.setColorFilter(Theme.SUCCESS);
+        } else if ("instagram".equals(App.mode)) {
+            String iu = App.instaPane.wv != null && App.instaPane.wv.getUrl() != null ? App.instaPane.wv.getUrl() : "https://www.instagram.com/";
+            if (!addr.hasFocus() && !iu.equals(addr.getText().toString())) addr.setText(iu);
+            setChip("IG Lite", Theme.WARN, Theme.SURFACE2);
+            lockIcon.setColorFilter(Theme.SUCCESS);
         } else {
             Pane f = App.focused();
             String targetUrl = f.lastUrl == null ? "" : f.lastUrl;
@@ -625,7 +657,7 @@ public class MainActivity extends Activity {
         box.removeAllViews();
         if (p.wv != null && p.wv != w) p.wv.destroy();
         p.wv = w;
-        box.addView(w, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(box, w, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     interface WebOwner {
@@ -704,10 +736,10 @@ public class MainActivity extends Activity {
 
     static String buildUa(String base, boolean desktop) {
         if (base == null || base.isEmpty()) base = baseUa();
-        String ua = base.replace("; wv", "");
+        String ua = StealthEngine.cleanUserAgent(base);
         if (!desktop) return ua;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/([\\d.]+)").matcher(ua);
-        String ver = m.find() ? m.group(1) : "120.0.0.0";
+        String ver = m.find() ? m.group(1) : "124.0.0.0";
         return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + ver + " Safari/537.36";
     }
 
@@ -751,7 +783,7 @@ public class MainActivity extends Activity {
                 t.wv = createTabWebView(t);
                 if (App.activeTab == t.id) {
                     tabBox.removeAllViews();
-                    tabBox.addView(t.wv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    addSafely(tabBox, t.wv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 }
                 if (t.url != null && !t.url.isEmpty()) t.wv.loadUrl(t.url);
                 App.event("renderer recovered tab" + t.id);
@@ -779,64 +811,64 @@ public class MainActivity extends Activity {
         strip.setGravity(Gravity.CENTER_VERTICAL);
         strip.setPadding(dp(8), dp(5), dp(8), dp(5));
 
-        strip.addView(Theme.iconBtn(this, R.drawable.ic_copy, L10n.tr("sel_copy"), v -> {
+        addSafely(strip, Theme.iconBtn(this, R.drawable.ic_copy, L10n.tr("sel_copy"), v -> {
             ProTools.setClipboardText(this, App.selectionText);
             Toast.makeText(this, L10n.tr("copied"), Toast.LENGTH_SHORT).show();
             hideSelectionBar();
         }));
-        strip.addView(Theme.chip(this, "\" Quote", Theme.TEXT, Theme.SURFACE, v -> {
+        addSafely(strip, Theme.chip(this, "\" Quote", Theme.TEXT, Theme.SURFACE, v -> {
             WebView w = currentWeb();
             String u = w != null && w.getUrl() != null ? w.getUrl() : "";
             ProTools.setClipboardText(this, "> " + App.selectionText + (u.isEmpty() ? "" : "\nSource: " + u));
             Toast.makeText(this, L10n.tr("copied"), Toast.LENGTH_SHORT).show();
             hideSelectionBar();
         }));
-        strip.addView(Theme.chip(this, "🖍 Highlight", Theme.WARN, Theme.SURFACE, v -> {
+        addSafely(strip, Theme.chip(this, "🖍 Highlight", Theme.WARN, Theme.SURFACE, v -> {
             highlightSelectionOnCurrentPage(App.selectionText);
             hideSelectionBar();
         }));
-        strip.addView(Theme.chip(this, "⚡ Ask AI", Theme.ACCENT, Theme.SURFACE, v -> {
+        addSafely(strip, Theme.chip(this, "⚡ Ask AI", Theme.ACCENT, Theme.SURFACE, v -> {
             String snippet = App.selectionText;
             hideSelectionBar();
             sendTextToAiPaneOrDialog(snippet);
         }));
-        strip.addView(Theme.chip(this, "✎ Note", Theme.SUCCESS, Theme.SURFACE, v -> {
+        addSafely(strip, Theme.chip(this, "✎ Note", Theme.SUCCESS, Theme.SURFACE, v -> {
             WebView w = currentWeb();
             ProTools.upsertNote("", "Clip: " + (w != null ? w.getTitle() : ""), App.selectionText, "selection");
             Toast.makeText(this, L10n.tr("done"), Toast.LENGTH_SHORT).show();
             hideSelectionBar();
         }));
-        strip.addView(Theme.chip(this, "🔊", Theme.TEXT, Theme.SURFACE, v -> {
+        addSafely(strip, Theme.chip(this, "🔊", Theme.TEXT, Theme.SURFACE, v -> {
             ttsSpeakText(App.selectionText, 1.0f);
             hideSelectionBar();
         }));
-        strip.addView(Theme.iconBtn(this, R.drawable.ic_globe, L10n.tr("translate_sel"), v -> {
+        addSafely(strip, Theme.iconBtn(this, R.drawable.ic_globe, L10n.tr("translate_sel"), v -> {
             WebView w = activeWebView();
             if (w != null) w.loadUrl(Translate.forText(App.selectionText, App.translateLang));
             hideSelectionBar();
         }));
-        strip.addView(Theme.iconBtn(this, R.drawable.ic_search, L10n.tr("sel_search"), v -> {
+        addSafely(strip, Theme.iconBtn(this, R.drawable.ic_search, L10n.tr("sel_search"), v -> {
             WebView w = activeWebView();
             if (w != null) w.loadUrl(searchUrl(App.selectionText));
             hideSelectionBar();
         }));
-        strip.addView(Theme.iconBtn(this, R.drawable.ic_share, L10n.tr("sel_share"), v -> {
+        addSafely(strip, Theme.iconBtn(this, R.drawable.ic_share, L10n.tr("sel_share"), v -> {
             Intent si = new Intent(Intent.ACTION_SEND);
             si.setType("text/plain");
             si.putExtra(Intent.EXTRA_TEXT, App.selectionText);
             try { startActivity(Intent.createChooser(si, L10n.tr("share"))); } catch (Exception ignored) { }
             hideSelectionBar();
         }));
-        strip.addView(Theme.iconBtn(this, R.drawable.ic_close, L10n.tr("close"), v -> hideSelectionBar()));
+        addSafely(strip, Theme.iconBtn(this, R.drawable.ic_close, L10n.tr("close"), v -> hideSelectionBar()));
 
-        hsv.addView(strip);
+        addSafely(hsv, strip);
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.HORIZONTAL);
         wrap.setBackground(Theme.card(Theme.SURFACE2, Theme.BORDER, 14, this));
-        wrap.addView(hsv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addSafely(wrap, hsv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(6), dp(2), dp(6), dp(6));
-        root.addView(wrap, lp);
+        addSafely(root, wrap, lp);
         selBar = wrap;
     }
 
@@ -865,6 +897,7 @@ public class MainActivity extends Activity {
         s.setTextZoom(App.textZoom);
         s.setUserAgentString(buildUa(baseUa, desktop));
         applyTurboSettings(w, s);
+        StealthEngine.applyWebViewStealth(w, s);
         w.setBackgroundColor(Theme.BG);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, App.thirdPartyCookies);
@@ -895,12 +928,18 @@ public class MainActivity extends Activity {
 
         w.setDownloadListener((url, ua, cd, mime, len) -> {
             try {
-                android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url));
-                String ck = CookieManager.getInstance().getCookie(url);
-                if (ck != null) r.addRequestHeader("Cookie", ck);
-                r.addRequestHeader("User-Agent", ua);
-                r.setMimeType(mime);
                 String fn = android.webkit.URLUtil.guessFileName(url, cd, mime);
+                String ck = CookieManager.getInstance().getCookie(url);
+                if (TransferEngine.preferTurbo && url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                    TransferEngine.startDownload(MainActivity.this, url, fn, w.getUrl(), ck, ua, mime, TransferEngine.defaultThreads);
+                    App.event("turbo download " + fn);
+                    Toast.makeText(this, "⬇ Turbo (" + TransferEngine.defaultThreads + "x): " + fn, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url));
+                if (ck != null) r.addRequestHeader("Cookie", ck);
+                r.addRequestHeader("User-Agent", StealthEngine.cleanUserAgent(ua));
+                r.setMimeType(mime);
                 r.setTitle(fn);
                 r.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                 ((android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
@@ -916,14 +955,7 @@ public class MainActivity extends Activity {
                 progress.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
             }
             @Override public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> cb, FileChooserParams params) {
-                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
-                filePathCallback = cb;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                try { startActivityForResult(Intent.createChooser(i, "Choose file"), FILE_REQ); }
-                catch (Exception e) { filePathCallback = null; return false; }
-                return true;
+                return openRichUploadChooser(cb, params);
             }
             @Override public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
                 // In browser mode a popup becomes a NEW TAB (real browser behavior).
@@ -953,7 +985,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
                 customView = view; customCb = callback;
-                fullscreenBox.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                addSafely(fullscreenBox, view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 fullscreenBox.setVisibility(View.VISIBLE);
                 fullscreenBox.bringToFront();
                 bar.setVisibility(View.GONE); progress.setVisibility(View.GONE);
@@ -1043,6 +1075,15 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 pageStartMs = System.currentTimeMillis();
+                challengeDetected = StealthEngine.isChallengeUrl(url);
+                if (challengeDetected) {
+                    App.event("challenge-safe pause: " + url);
+                }
+                if (StealthEngine.earlyInject && url != null && url.startsWith("http")) {
+                    try {
+                        view.evaluateJavascript(StealthEngine.buildEarlyStealthJs(view.getSettings().getUserAgentString(), o.desktop()), null);
+                    } catch (Throwable ignored) {}
+                }
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 String host = req.getUrl().getHost();
@@ -1134,9 +1175,16 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setUserAgentString(buildUa(baseUa, false));
+        StealthEngine.applyWebViewStealth(w, s);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
         w.addJavascriptInterface(jsBridge, "TWNative");
+        App.popupPane.wv = w;
+        App.popupPane.lastUrl = "";
         w.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                App.popupPane.lastUrl = url;
+                injectAgent(view);
+            }
             @Override public void onReceivedError(WebView view, WebResourceRequest req, android.webkit.WebResourceError err) {
                 App.net("POPUP " + req.getUrl() + " err=" + err.getErrorCode() + " " + err.getDescription());
             }
@@ -1146,9 +1194,16 @@ public class MainActivity extends Activity {
             }
         });
         w.setWebChromeClient(new WebChromeClient() {
-            @Override public void onCloseWindow(WebView window) { d.dismiss(); App.event("popup closed"); }
+            @Override public void onCloseWindow(WebView window) {
+                if (App.popupPane.wv == w) App.popupPane.wv = null;
+                d.dismiss();
+                App.event("popup closed");
+            }
         });
-        d.setOnDismissListener(x -> w.destroy());
+        d.setOnDismissListener(x -> {
+            if (App.popupPane.wv == w) App.popupPane.wv = null;
+            w.destroy();
+        });
         return w;
     }
 
@@ -1175,6 +1230,7 @@ public class MainActivity extends Activity {
                 c.setReadTimeout(20000);
                 c.setRequestProperty("User-Agent", desktopUa);
                 c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                c.setRequestProperty("Accept-Encoding", "gzip");
                 c.setRequestProperty("Accept-Language", L10n.fa() ? "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7" : "en-US,en;q=0.9");
                 for (java.util.Map.Entry<String, String> he : ProTools.customHeaders.entrySet()) {
                     c.setRequestProperty(he.getKey(), he.getValue());
@@ -1196,13 +1252,15 @@ public class MainActivity extends Activity {
             if (ct == null || !ct.toLowerCase().contains("text/html")) { c.disconnect(); return null; }
             java.util.List<String> sc = c.getHeaderFields().get("Set-Cookie");
             if (sc != null) for (String v : sc) CookieManager.getInstance().setCookie(finalUrl, v);
-            InputStream in = c.getInputStream();
+            InputStream rawIn = c.getInputStream();
+            InputStream in = "gzip".equalsIgnoreCase(c.getContentEncoding()) ? new java.util.zip.GZIPInputStream(rawIn) : rawIn;
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[65536];
+            byte[] buf = new byte[32768];
             int r; long total = 0;
+            long maxBytes = App.lowRamDevice ? 2_500_000L : 6_000_000L;
             while ((r = in.read(buf)) > 0) {
                 total += r;
-                if (total > 8_000_000) { in.close(); c.disconnect(); return null; }
+                if (total > maxBytes) { in.close(); c.disconnect(); return null; }
                 bos.write(buf, 0, r);
             }
             in.close();
@@ -1269,12 +1327,15 @@ public class MainActivity extends Activity {
     private void injectAgent(WebView view) {
         try {
             if (cachedBaseBundle.isEmpty()) {
-                String agentJs = AiHub.readAssetText(this, "agent.js");
-                String blobJs = AiHub.readAssetText(this, "blobDownloadInterceptor.txt");
-                String shareJs = AiHub.readAssetText(this, "webSharePolyfill.txt");
+                String agentJs = AiHub.readAssetText(this, "agent.js").replaceAll("/\\*[\\s\\S]*?\\*/", "");
+                String blobJs = AiHub.readAssetText(this, "blobDownloadInterceptor.txt").replaceAll("/\\*[\\s\\S]*?\\*/", "");
+                String shareJs = AiHub.readAssetText(this, "webSharePolyfill.txt").replaceAll("/\\*[\\s\\S]*?\\*/", "");
                 cachedBaseBundle = agentJs + "\n" + blobJs + "\n" + shareJs;
             }
-            StringBuilder batch = new StringBuilder(cachedBaseBundle.length() + 1024);
+            StringBuilder batch = new StringBuilder(cachedBaseBundle.length() + 1280);
+            batch.append("window.__twHideTw=").append(StealthEngine.hideTw ? "true" : "false").append(";")
+                 .append("window.__twNetCapOn=").append(App.netCapOn ? "true" : "false").append(";")
+                 .append("window.__twHumanType=").append(StealthEngine.charTyping ? "true" : "false").append(";\n");
             batch.append(cachedBaseBundle);
 
             if (App.privacyGuard) {
@@ -1351,7 +1412,7 @@ public class MainActivity extends Activity {
             } else t.wv.loadUrl(t.url);
         }
         tabBox.removeAllViews();
-        tabBox.addView(t.wv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(tabBox, t.wv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mirrorTop(t);
         addr.setText(t.url == null ? "" : t.url);
         updateBar();
@@ -1619,21 +1680,28 @@ public class MainActivity extends Activity {
 
     private static final class Item {
         final int icon; final String title; final String sub; final Runnable act;
+        String key = "settings";
         Item(int icon, String title, String sub, Runnable act) {
             this.icon = icon; this.title = title; this.sub = sub; this.act = act;
         }
+        Item withKey(String k) { this.key = k; return this; }
     }
 
     private void addTiles(LinearLayout body, java.util.ArrayList<Item> items) {
         for (final Item it : items) {
-            LinearLayout t = Theme.tile(this, it.icon, it.title, it.sub, Theme.ACCENT, v -> {
-                dismissSheet();
-                if (it.act != null) it.act.run();
-            });
+            LinearLayout t = Theme.tileWithGear(this, it.icon, it.title, it.sub, Theme.ACCENT,
+                v -> {
+                    dismissSheet();
+                    if (it.act != null) it.act.run();
+                },
+                v -> {
+                    dismissSheet();
+                    openSectionSettings(it.key);
+                });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(dp(4), 0, dp(4), dp(6));
-            body.addView(t, lp);
+            addSafely(body, t, lp);
         }
     }
 
@@ -1648,7 +1716,7 @@ public class MainActivity extends Activity {
                            java.util.ArrayList<Item> footer) {
         dismissSheet();
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, title, titleIcon, v -> dismissSheet()));
+        addSafely(body, Theme.header(this, title, titleIcon, v -> dismissSheet()));
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -1665,34 +1733,43 @@ public class MainActivity extends Activity {
                     clp.setMargins(dp(3), dp(3), dp(3), dp(3));
                     if (idx < items.size()) {
                         final Item it = items.get(idx);
-                        TextView cell = Theme.actionBtn(this, it.title, Theme.SURFACE2, Theme.TEXT, v -> {
+                        TextView cell = Theme.actionBtn(this, it.title + " ⚙", Theme.SURFACE2, Theme.TEXT, v -> {
                             dismissSheet();
                             if (it.act != null) it.act.run();
                         });
+                        cell.setOnLongClickListener(v -> {
+                            dismissSheet();
+                            openSectionSettings(it.key);
+                            return true;
+                        });
                         cell.setTextSize("radial".equals(layout) ? 10.5f : 11f);
                         cell.setPadding(dp(6), dp(10), dp(6), dp(10));
-                        row.addView(cell, clp);
+                        addSafely(row, cell, clp);
                     } else {
-                        row.addView(new View(this), clp);
+                        addSafely(row, new View(this), clp);
                     }
                 }
-                list.addView(row);
+                addSafely(list, row);
             }
         } else if ("compact".equals(layout)) {
             for (final Item it : items) {
-                addRow(list, rowX(it.title, it.sub == null ? "" : it.sub, "•", Theme.ACCENT, v -> {
+                LinearLayout r = rowX(it.title, it.sub == null ? "" : it.sub, "⚙", Theme.ACCENT, v -> {
                     dismissSheet();
                     if (it.act != null) it.act.run();
-                }, null));
+                }, v -> {
+                    dismissSheet();
+                    openSectionSettings(it.key);
+                });
+                addRow(list, r);
             }
         } else {
             addTiles(list, items);
         }
 
-        sv.addView(list);
-        body.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addSafely(sv, list);
+        addSafely(body, sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         if (footer != null && !footer.isEmpty()) {
-            body.addView(Theme.rule(this));
+            addSafely(body, Theme.rule(this));
             addTiles(body, footer);
         }
         sheetDlg = new AlertDialog.Builder(this).setView(body).create();
@@ -1709,114 +1786,125 @@ public class MainActivity extends Activity {
 
     private void soulAddMenuRow(java.util.ArrayList<Item> items, String key, Tab t) {
         if ("soulCustomizer".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
+        } else if ("stealthEngine".equals(key)) {
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealth"));
+        } else if ("telegramNative".equals(key)) {
+            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"), L10n.tr("tg_sub"), () -> setMode("telegram")).withKey("telegram"));
+        } else if ("instagramLite".equals(key)) {
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"), L10n.tr("ig_sub"), () -> setMode("instagram")).withKey("instagram"));
+        } else if ("macrosVault".equals(key)) {
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("macros_vault"), ProTools.macros.size() + " macros · " + ProTools.sessions.size() + " sessions", () -> macrosVaultDialog("macros")).withKey("macros"));
         } else if ("elementPicker".equals(key)) {
-            items.add(new Item(R.drawable.ic_search, L10n.tr("element_picker"), L10n.tr("pick_hint"), this::startElementPicker));
+            items.add(new Item(R.drawable.ic_search, L10n.tr("element_picker"), L10n.tr("pick_hint"), this::startElementPicker).withKey("elementPicker"));
         } else if ("recipes".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("site_recipes"), ProTools.recipes.size() + " APIs", () -> recipesAndCliDialog("recipes")));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("site_recipes"), ProTools.recipes.size() + " APIs", () -> recipesAndCliDialog("recipes")).withKey("recipes"));
         } else if ("xhrCapture".equals(key)) {
-            items.add(new Item(R.drawable.ic_link, L10n.tr("xhr_capture"), App.xhrCaptures.size() + " reqs", () -> recipesAndCliDialog("xhr")));
+            items.add(new Item(R.drawable.ic_link, L10n.tr("xhr_capture"), (App.netCapOn ? "ON · " : "OFF · ") + App.xhrCaptures.size() + " reqs", () -> recipesAndCliDialog("xhr")).withKey("xhrCapture"));
         } else if ("splitPresets".equals(key)) {
-            items.add(new Item(R.drawable.ic_layout, L10n.tr("split_presets"), ProTools.splitPresets.size() + " pairs", () -> splitPresetsAndAiDialog("presets")));
+            items.add(new Item(R.drawable.ic_layout, L10n.tr("split_presets"), ProTools.splitPresets.size() + " pairs", () -> splitPresetsAndAiDialog("presets")).withKey("splitPresets"));
         } else if ("aiAsk".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ask_ai"), L10n.tr("prompt_snippets"), () -> splitPresetsAndAiDialog("ai")));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ask_ai"), L10n.tr("prompt_snippets"), () -> splitPresetsAndAiDialog("ai")).withKey("aiAsk"));
         } else if ("superHub".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("super_hub"), L10n.tr("super_hub_sub"), () -> superAppTabDialog("notes")));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("super_hub"), L10n.tr("super_hub_sub"), () -> superAppTabDialog("notes")).withKey("superHub"));
         } else if ("mediaSniffer".equals(key)) {
-            items.add(new Item(R.drawable.ic_download, L10n.tr("media_sniffer"), App.detectedMedia.size() + " · " + L10n.tr("media_sniffer_sub"), this::mediaSnifferDialog));
+            items.add(new Item(R.drawable.ic_download, L10n.tr("media_sniffer"), App.detectedMedia.size() + " · " + L10n.tr("media_sniffer_sub"), this::mediaSnifferDialog).withKey("mediaSniffer"));
         } else if ("bookmarks".equals(key)) {
-            items.add(new Item(R.drawable.ic_star, L10n.tr("bookmarks"), null, this::bookmarksDialog));
+            items.add(new Item(R.drawable.ic_star, L10n.tr("bookmarks"), null, this::bookmarksDialog).withKey("bookmarks"));
         } else if ("history".equals(key)) {
-            items.add(new Item(R.drawable.ic_history, L10n.tr("history"), null, this::historyDialog));
+            items.add(new Item(R.drawable.ic_history, L10n.tr("history"), null, this::historyDialog).withKey("history"));
         } else if ("downloads".equals(key)) {
-            items.add(new Item(R.drawable.ic_download, L10n.tr("downloads"), null, this::downloadsDialog));
+            items.add(new Item(R.drawable.ic_download, L10n.tr("downloads"), TransferEngine.defaultThreads + "x Turbo · EXIF " + (TransferEngine.stripExif ? "ON" : "OFF"), this::downloadsDialog).withKey("downloads"));
         } else if ("readerMode".equals(key)) {
-            items.add(new Item(R.drawable.ic_book, L10n.tr("read_mode"), L10n.tr("read_mode_sub"), this::toggleReadMode));
+            items.add(new Item(R.drawable.ic_book, L10n.tr("read_mode"), L10n.tr("read_mode_sub"), this::toggleReadMode).withKey("readerMode"));
         } else if ("darkPage".equals(key)) {
             items.add(new Item(R.drawable.ic_moon, L10n.tr("dark_page"), t != null && t.dark ? L10n.tr("state_on") : L10n.tr("state_off"),
-                    () -> { if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) { t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); String sjs = SoulEngine.buildStylingJs(t.dark); if (!sjs.isEmpty()) t.wv.evaluateJavascript(sjs, null); } } }));
+                    () -> { if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) { t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); String sjs = SoulEngine.buildStylingJs(t.dark); if (!sjs.isEmpty()) t.wv.evaluateJavascript(sjs, null); } } }).withKey("darkPage"));
         } else if ("desktopSite".equals(key)) {
             items.add(new Item(R.drawable.ic_desktop, L10n.tr("desktop_site"), t != null && t.desktop ? L10n.tr("state_on") : L10n.tr("state_off"),
-                    () -> { if (t != null) { t.desktop = !t.desktop; if (t.wv != null) { t.wv.getSettings().setUserAgentString(buildUa(baseUa, t.desktop)); t.wv.reload(); } Store.saveTabs(); } }));
+                    () -> { if (t != null) { t.desktop = !t.desktop; if (t.wv != null) { t.wv.getSettings().setUserAgentString(buildUa(baseUa, t.desktop)); t.wv.reload(); } Store.saveTabs(); } }).withKey("desktopSite"));
         } else if ("customCssJs".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog).withKey("customCssJs"));
         } else if ("siteShield".equals(key)) {
-            items.add(new Item(R.drawable.ic_shield, L10n.tr("site_info"), App.blockedTotal + " " + L10n.tr("blocked_count"), this::siteInfoDialog));
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("site_info"), App.blockedTotal + " " + L10n.tr("blocked_count"), this::siteInfoDialog).withKey("siteShield"));
         } else if ("elementBlocker".equals(key)) {
-            items.add(new Item(R.drawable.ic_shield, L10n.tr("element_blocker"), SoulEngine.blockedSelectors.size() + " rules", this::elementBlockerDialog));
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("element_blocker"), SoulEngine.blockedSelectors.size() + " rules", this::elementBlockerDialog).withKey("elementBlocker"));
         } else if ("cleanCopy".equals(key)) {
-            items.add(new Item(R.drawable.ic_copy, L10n.tr("clean_copy_url"), null, this::copyUrl));
+            items.add(new Item(R.drawable.ic_copy, L10n.tr("clean_copy_url"), null, this::copyUrl).withKey("siteShield"));
         } else if ("userscripts".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("userscripts"), App.userScripts.size() + " scripts", this::userscriptsDialog));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("userscripts"), App.userScripts.size() + " scripts", this::userscriptsDialog).withKey("userscripts"));
         } else if ("tts".equals(key)) {
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("read_aloud"), ttsActive ? L10n.tr("state_on") : L10n.tr("read_aloud_sub"), this::toggleTtsReadAloud));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("read_aloud"), ttsActive ? L10n.tr("state_on") : L10n.tr("read_aloud_sub"), this::toggleTtsReadAloud).withKey("tts"));
         } else if ("perf".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("perf_diag"), App.lastPageLoadMs + "ms", this::perfDiagnosticsDialog));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("perf_diag"), App.lastPageLoadMs + "ms", this::perfDiagnosticsDialog).withKey("perf"));
         }
     }
 
     private void showMenu() {
         java.util.ArrayList<Item> items = new java.util.ArrayList<>();
-        if ("browser".equals(App.mode) || "aihub".equals(App.mode)) {
+        if (!"split".equals(App.mode)) {
             final Tab t = App.activeTab();
             for (String key : SoulEngine.menuOrder) {
                 if (!SoulEngine.hiddenMenuItems.contains(key)) soulAddMenuRow(items, key, t);
             }
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub));
-            items.add(new Item(R.drawable.ic_plus, L10n.tr("add_custom_ai"), null, this::addCustomAiDialog));
-            items.add(new Item(R.drawable.ic_plus, L10n.tr("new_tab"), null, () -> { setMode("browser"); newTab("", false); }));
-            items.add(new Item(R.drawable.ic_eyeoff, L10n.tr("new_incognito"), L10n.tr("incognito_note"), () -> { setMode("browser"); newTab("", true); }));
-            items.add(new Item(R.drawable.ic_tabs, L10n.tr("tabs"), String.valueOf(App.tabs.size()), this::tabSwitcher));
-            items.add(new Item(R.drawable.ic_search, L10n.tr("find_page"), null, this::findDialog));
-            items.add(new Item(R.drawable.ic_pin, L10n.tr("auto_scroll"), autoScrollActive ? L10n.tr("state_on") : L10n.tr("state_off"), () -> toggleAutoScroll(2)));
-            items.add(new Item(R.drawable.ic_download, L10n.tr("save_pdf"), null, this::savePageAsPdf));
-            items.add(new Item(R.drawable.ic_download, L10n.tr("save_offline"), null, this::saveOfflineArchive));
-            items.add(new Item(R.drawable.ic_layout, L10n.tr("pip_mode"), null, this::enterPipMode));
-            items.add(new Item(R.drawable.ic_bookmark, t != null && isBookmarked(t.url) ? L10n.tr("unbookmark_page") : L10n.tr("bookmark_page"), null, this::bookmarkCurrent));
-            items.add(new Item(R.drawable.ic_share, L10n.tr("share"), null, this::sharePage));
-            items.add(new Item(R.drawable.ic_textsize, L10n.tr("text_size"), App.textZoom + "%", this::textSizeDialog));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("translate_page"), Translate.label(App.translateLang), this::translateDialog));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("default_browser"), L10n.tr("default_browser_sub"), this::openDefaultBrowserSettings));
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog));
-            items.add(new Item(R.drawable.ic_layout, L10n.tr("to_split"), null, () -> setMode("split")));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port + (App.bridgePaired ? " ✓" : ""), this::agentConnectDialog));
-            items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
+            items.add(new Item(R.drawable.ic_plus, L10n.tr("add_custom_ai"), null, this::addCustomAiDialog).withKey("aiAsk"));
+            items.add(new Item(R.drawable.ic_plus, L10n.tr("new_tab"), null, () -> { setMode("browser"); newTab("", false); }).withKey("tabs"));
+            items.add(new Item(R.drawable.ic_eyeoff, L10n.tr("new_incognito"), L10n.tr("incognito_note"), () -> { setMode("browser"); newTab("", true); }).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_tabs, L10n.tr("tabs"), String.valueOf(App.tabs.size()), this::tabSwitcher).withKey("tabs"));
+            items.add(new Item(R.drawable.ic_search, L10n.tr("find_page"), null, this::findDialog).withKey("readerMode"));
+            items.add(new Item(R.drawable.ic_pin, L10n.tr("auto_scroll"), autoScrollActive ? L10n.tr("state_on") : L10n.tr("state_off"), () -> toggleAutoScroll(2)).withKey("tts"));
+            items.add(new Item(R.drawable.ic_download, L10n.tr("save_pdf"), null, this::savePageAsPdf).withKey("downloads"));
+            items.add(new Item(R.drawable.ic_download, L10n.tr("save_offline"), null, this::saveOfflineArchive).withKey("downloads"));
+            items.add(new Item(R.drawable.ic_layout, L10n.tr("pip_mode"), null, this::enterPipMode).withKey("mediaSniffer"));
+            items.add(new Item(R.drawable.ic_bookmark, t != null && isBookmarked(t.url) ? L10n.tr("unbookmark_page") : L10n.tr("bookmark_page"), null, this::bookmarkCurrent).withKey("bookmarks"));
+            items.add(new Item(R.drawable.ic_share, L10n.tr("share"), null, this::sharePage).withKey("siteShield"));
+            items.add(new Item(R.drawable.ic_textsize, L10n.tr("text_size"), App.textZoom + "%", this::textSizeDialog).withKey("readerMode"));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("translate_page"), Translate.label(App.translateLang), this::translateDialog).withKey("translate"));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("default_browser"), L10n.tr("default_browser_sub"), this::openDefaultBrowserSettings).withKey("settings"));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog).withKey("settings"));
+            items.add(new Item(R.drawable.ic_layout, L10n.tr("to_split"), null, () -> setMode("split")).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port + (App.bridgePaired ? " ✓" : ""), this::agentConnectDialog).withKey("agentConnect"));
+            items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_power, L10n.tr(App.bridgeEnabled ? "bridge_off" : "bridge_on"),
-                    L10n.tr("bridge_switch_sub"), this::toggleBridge));
+                    L10n.tr("bridge_switch_sub"), this::toggleBridge).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_notification, L10n.tr(App.bgBridge ? "bg_off" : "bg_on"),
-                    L10n.tr("bg_sub"), this::toggleBgBridge));
+                    L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect"));
         } else {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub));
-            items.add(new Item(R.drawable.ic_chart, L10n.tr("chart"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/chart/")));
-            items.add(new Item(R.drawable.ic_search, L10n.tr("screener"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/screener/")));
-            items.add(new Item(R.drawable.ic_swap, L10n.tr("swap"), null, this::swapPanes));
-            items.add(new Item(R.drawable.ic_layout, L10n.tr(App.single ? "layout_split" : "layout_single"), null, () -> setSingle(!App.single)));
-            items.add(new Item(R.drawable.ic_pin, L10n.tr("split_5050"), null, () -> setSplitRatio(0.5f)));
-            items.add(new Item(R.drawable.ic_link, L10n.tr("bottom_url"), null, () -> promptUrl(App.bottom)));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"), L10n.tr("tg_sub"), () -> setMode("telegram")).withKey("telegram"));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"), L10n.tr("ig_sub"), () -> setMode("instagram")).withKey("instagram"));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
+            items.add(new Item(R.drawable.ic_chart, L10n.tr("chart"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/chart/")).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_search, L10n.tr("screener"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/screener/")).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_swap, L10n.tr("swap"), null, this::swapPanes).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_layout, L10n.tr(App.single ? "layout_split" : "layout_single"), null, () -> setSingle(!App.single)).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_pin, L10n.tr("split_5050"), null, () -> setSplitRatio(0.5f)).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_link, L10n.tr("bottom_url"), null, () -> promptUrl(App.bottom)).withKey("splitPresets"));
             items.add(new Item(R.drawable.ic_eyeoff, L10n.tr(App.bottom.sleeping ? "wake_bottom" : "sleep_bottom"),
-                    L10n.tr("ram_note"), () -> sleepBottom(!App.bottom.sleeping)));
+                    L10n.tr("ram_note"), () -> sleepBottom(!App.bottom.sleeping)).withKey("perf"));
             items.add(new Item(R.drawable.ic_shield, L10n.tr(App.blockTrackers ? "trackers_blocked" : "trackers_allowed"), null,
-                    () -> { App.blockTrackers = !App.blockTrackers; Store.saveSettings(); reloadPanes(); }));
+                    () -> { App.blockTrackers = !App.blockTrackers; Store.saveSettings(); reloadPanes(); }).withKey("siteShield"));
             items.add(new Item(R.drawable.ic_download, L10n.tr(App.blockImages ? "images_blocked" : "images_allowed"), null,
-                    () -> { App.blockImages = !App.blockImages; Store.saveSettings(); reloadPanes(); }));
+                    () -> { App.blockImages = !App.blockImages; Store.saveSettings(); reloadPanes(); }).withKey("perf"));
             items.add(new Item(R.drawable.ic_desktop, L10n.tr("desktop_site"),
                     (App.top.desktop && (App.bottom == null || App.bottom.desktop)) ? L10n.tr("state_on") : L10n.tr("state_off"),
-                    () -> { boolean dv = !App.top.desktop; App.top.desktop = dv; App.bottom.desktop = dv; applyDesktop(App.top); applyDesktop(App.bottom); }));
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog));
-            items.add(new Item(R.drawable.ic_star, L10n.tr("bookmarks"), null, this::bookmarksDialog));
-            items.add(new Item(R.drawable.ic_history, L10n.tr("history"), null, this::historyDialog));
-            items.add(new Item(R.drawable.ic_download, L10n.tr("downloads"), null, this::downloadsDialog));
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("to_browser"), null, () -> setMode("browser")));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port, this::agentConnectDialog));
-            items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo));
+                    () -> { boolean dv = !App.top.desktop; App.top.desktop = dv; App.bottom.desktop = dv; applyDesktop(App.top); applyDesktop(App.bottom); }).withKey("desktopSite"));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog).withKey("customCssJs"));
+            items.add(new Item(R.drawable.ic_star, L10n.tr("bookmarks"), null, this::bookmarksDialog).withKey("bookmarks"));
+            items.add(new Item(R.drawable.ic_history, L10n.tr("history"), null, this::historyDialog).withKey("history"));
+            items.add(new Item(R.drawable.ic_download, L10n.tr("downloads"), TransferEngine.defaultThreads + "x Turbo", this::downloadsDialog).withKey("downloads"));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog).withKey("settings"));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("to_browser"), null, () -> setMode("browser")).withKey("tabs"));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port, this::agentConnectDialog).withKey("agentConnect"));
+            items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_power, L10n.tr(App.bridgeEnabled ? "bridge_off" : "bridge_on"),
-                    L10n.tr("bridge_switch_sub"), this::toggleBridge));
+                    L10n.tr("bridge_switch_sub"), this::toggleBridge).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_notification, L10n.tr(App.bgBridge ? "bg_off" : "bg_on"),
-                    L10n.tr("bg_sub"), this::toggleBgBridge));
+                    L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect"));
         }
         showSheet(L10n.tr("menu"), R.drawable.ic_menu, items, null);
     }
@@ -1842,14 +1930,14 @@ public class MainActivity extends Activity {
         BridgeService.refresh(this);
         updateBar();
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("agent_connect"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, Theme.header(this, L10n.tr("agent_connect"), R.drawable.ic_bolt, v -> dismissSheet()));
         TextView expl = Theme.text(this,
                 App.bridgePaired ? L10n.tr("paired_active") : L10n.tr("pair_explain"),
                 App.bridgePaired ? Theme.SUCCESS : Theme.MUTED, 12f);
         Theme.pad(expl, dp(12), 0, dp(12), dp(8));
-        body.addView(expl);
+        addSafely(body, expl);
 
-        body.addView(Theme.section(this, L10n.tr("agent_scope")));
+        addSafely(body, Theme.section(this, L10n.tr("agent_scope")));
         LinearLayout scopeRow = new LinearLayout(this);
         scopeRow.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(scopeRow, dp(6), 0, dp(6), dp(8));
@@ -1869,22 +1957,22 @@ public class MainActivity extends Activity {
             sb.setTextSize(11f);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             slp.rightMargin = dp(4);
-            scopeRow.addView(sb, slp);
+            addSafely(scopeRow, sb, slp);
         }
-        body.addView(scopeRow);
+        addSafely(body, scopeRow);
 
         TextView tok = Theme.text(this, "port: " + App.port + "  ·  token: " + App.bridgeToken, Theme.ACCENT, 11f);
         tok.setTypeface(android.graphics.Typeface.MONOSPACE);
         tok.setTextIsSelectable(true);
         Theme.pad(tok, dp(12), dp(6), dp(12), dp(10));
         tok.setBackground(Theme.card(Theme.SURFACE2, Theme.BORDER, 10, this));
-        body.addView(tok);
+        addSafely(body, tok);
         TextView cmd = Theme.text(this, "curl -s http://127.0.0.1:" + App.port + "/pair", Theme.TEXT, 10.5f);
         cmd.setTypeface(android.graphics.Typeface.MONOSPACE);
         cmd.setTextIsSelectable(true);
         Theme.pad(cmd, dp(12), dp(8), dp(12), dp(8));
-        body.addView(cmd);
-        body.addView(Theme.rule(this));
+        addSafely(body, cmd);
+        addSafely(body, Theme.rule(this));
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1913,9 +2001,9 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp1.rightMargin = dp(6);
-        btnRow.addView(cp, lp1);
-        btnRow.addView(cpMcp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f));
-        body.addView(btnRow);
+        addSafely(btnRow, cp, lp1);
+        addSafely(btnRow, cpMcp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f));
+        addSafely(body, btnRow);
 
         sheetDlg = new AlertDialog.Builder(this).setView(body).create();
         sheetDlg.show();
@@ -2025,14 +2113,14 @@ public class MainActivity extends Activity {
                     }, null));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("translate_page"), R.drawable.ic_globe, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
+        addSafely(body, Theme.header(this, L10n.tr("translate_page"), R.drawable.ic_globe, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
         addRow(l, rowX(L10n.tr("translate_original"), L10n.tr("translate_original_sub"), "\u21ba", Theme.MUTED,
                 v -> { dismissSheet(); showOriginal(); }, null));
         addRow(l, rowX(L10n.tr("translate_inline"), L10n.tr("translate_inline_sub"), "\u2248", Theme.SUCCESS,
                 v -> { dismissSheet(); translateInline(); }, null));
-        body.addView(footer(L10n.tr("translate_as_text"), () -> { dismissSheet(); translateSelection(); },
+        addSafely(body, footer(L10n.tr("translate_as_text"), () -> { dismissSheet(); translateSelection(); },
                 null, null));
         cardDialog(body);
     }
@@ -2050,7 +2138,7 @@ public class MainActivity extends Activity {
         String proxied = Translate.proxied(url, App.translateLang);
         if (proxied == null) {
             // file:/data:/about: cannot go through the proxy
-            Toast.makeText(this, L10n.tr("translate_unsupported"), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, L10n.tr("translate_google_guard"), Toast.LENGTH_LONG).show();
             return;
         }
         App.translateOrigin = url;
@@ -2125,14 +2213,14 @@ public class MainActivity extends Activity {
                 renderAiListInto((LinearLayout) aiHubBox.findViewWithTag("aiList"));
             }
         });
-        topRow.addView(search, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addSafely(topRow, search, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ImageView filterBtn = Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> {
             aiFiltersOpen = !aiFiltersOpen;
             renderAiHubScreen();
         });
         if (aiFiltersOpen) filterBtn.setColorFilter(Theme.ACCENT);
-        topRow.addView(filterBtn);
+        addSafely(topRow, filterBtn);
 
         ImageView syncBtn = Theme.iconBtn(this, R.drawable.ic_reload, L10n.tr("ai_sync"), v -> {
             Toast.makeText(this, L10n.tr("ai_sync") + "…", Toast.LENGTH_SHORT).show();
@@ -2142,15 +2230,15 @@ public class MainActivity extends Activity {
                 renderAiHubScreen();
             });
         });
-        topRow.addView(syncBtn);
-        wrap.addView(topRow);
+        addSafely(topRow, syncBtn);
+        addSafely(wrap, topRow);
 
         if (aiFiltersOpen) {
             TextView addBtn = Theme.actionBtn(this, L10n.tr("add_custom_ai"), Theme.ACCENT, Color.WHITE, v -> addCustomAiDialog());
             LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             abLp.topMargin = dp(8);
             abLp.bottomMargin = dp(8);
-            wrap.addView(addBtn, abLp);
+            addSafely(wrap, addBtn, abLp);
 
             android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
             hsv.setHorizontalScrollBarEnabled(false);
@@ -2180,10 +2268,10 @@ public class MainActivity extends Activity {
                 b.setOnClickListener(v -> { aiFilterMode = f[0]; renderAiHubScreen(); });
                 LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 flp.rightMargin = dp(6);
-                chips.addView(b, flp);
+                addSafely(chips, b, flp);
             }
-            hsv.addView(chips);
-            wrap.addView(hsv);
+            addSafely(hsv, chips);
+            addSafely(wrap, hsv);
         }
 
         ScrollView sv = new ScrollView(this);
@@ -2192,9 +2280,9 @@ public class MainActivity extends Activity {
         list.setTag("aiList");
         Theme.pad(list, 0, dp(8), 0, dp(12));
         renderAiListInto(list);
-        sv.addView(list);
-        wrap.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        aiHubBox.addView(wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addSafely(sv, list);
+        addSafely(wrap, sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addSafely(aiHubBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void renderAiListInto(LinearLayout list) {
@@ -2217,7 +2305,7 @@ public class MainActivity extends Activity {
                     null);
             card.setOnLongClickListener(v -> { aiServiceActions(s); return true; });
             ImageView more = Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("menu"), v -> aiServiceActions(s));
-            card.addView(more);
+            addSafely(card, more);
             addRow(list, card);
         }
     }
@@ -2280,14 +2368,14 @@ public class MainActivity extends Activity {
         final EditText nameInp = field("", L10n.tr("custom_ai_name"), false);
         final EditText urlInp = field("", L10n.tr("custom_ai_url"), false);
         final EditText catInp = field("custom", L10n.tr("custom_ai_cat"), false);
-        l.addView(nameInp);
-        l.addView(urlInp);
-        l.addView(catInp);
+        addSafely(l, nameInp);
+        addSafely(l, urlInp);
+        addSafely(l, catInp);
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("custom_ai_title"), R.drawable.ic_plus, v -> dismissSheet()));
-        body.addView(l);
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("add"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("custom_ai_title"), R.drawable.ic_plus, v -> dismissSheet()));
+        addSafely(body, l);
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("add"), () -> {
             String n = nameInp.getText().toString().trim();
             String u = urlInp.getText().toString().trim();
             String c = catInp.getText().toString().trim();
@@ -2370,13 +2458,13 @@ public class MainActivity extends Activity {
             addRow(l, rowX(dlg.message == null ? "" : dlg.message, L10n.tr("js_dialog_sub"),
                     "!", Theme.WARN, null, null));
             LinearLayout body = Theme.sheet(this);
-            body.addView(l);
+            addSafely(body, l);
             if (dlg.type.equals("prompt")) {
                 final android.widget.EditText inp = new android.widget.EditText(this);
                 inp.setText(dlg.defaultValue);
                 inp.setHint(L10n.tr("js_dialog_input"));
                 Theme.pad(inp, dp(12), dp(6), dp(12), dp(6));
-                body.addView(inp);
+                addSafely(body, inp);
                 addRow(l, rowX(L10n.tr("ok"), L10n.tr("js_dialog_ok_sub"), "✔", Theme.SUCCESS, v -> {
                     String t = inp.getText().toString();
                     dismissSheet();
@@ -2406,11 +2494,11 @@ public class MainActivity extends Activity {
             p.setHint(L10n.tr("password"));
             p.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
             LinearLayout body = Theme.sheet(this);
-            body.addView(l);
+            addSafely(body, l);
             Theme.pad(u, dp(12), dp(6), dp(12), dp(2));
             Theme.pad(p, dp(12), dp(2), dp(12), dp(6));
-            body.addView(u);
-            body.addView(p);
+            addSafely(body, u);
+            addSafely(body, p);
             addRow(l, rowX(L10n.tr("ok"), L10n.tr("js_dialog_ok_sub"), "✔", Theme.SUCCESS, v -> {
                 String uu = u.getText().toString(), pp = p.getText().toString();
                 dismissSheet();
@@ -2469,8 +2557,8 @@ public class MainActivity extends Activity {
                 v -> { dismissSheet(); agentConnectDialog(); }, null));
         addRow(l, rowX(L10n.tr("mode"), App.mode, "▤", Theme.MUTED, null, null));
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("bridge_info"), R.drawable.ic_info, v -> dismissSheet()));
-        body.addView(scroll(l));
+        addSafely(body, Theme.header(this, L10n.tr("bridge_info"), R.drawable.ic_info, v -> dismissSheet()));
+        addSafely(body, scroll(l));
         cardDialog(body);
     }
 
@@ -2543,21 +2631,21 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(30), dp(30));
         bp.rightMargin = dp(11);
         b.setLayoutParams(bp);
-        r.addView(b);
+        addSafely(r, b);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView t1 = Theme.text(this, title == null ? "" : title, Theme.TEXT, 13f);
         t1.setSingleLine(true);
         t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        col.addView(t1);
+        addSafely(col, t1);
         if (sub != null && !sub.isEmpty()) {
             TextView t2 = Theme.text(this, sub, Theme.MUTED, 10.5f);
             t2.setSingleLine(true);
             t2.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            col.addView(t2);
+            addSafely(col, t2);
         }
-        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addSafely(r, col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (close != null) {
             ImageView x = new ImageView(this);
@@ -2569,7 +2657,7 @@ public class MainActivity extends Activity {
             Theme.pad(x, dp(9), dp(9), dp(9), dp(9));
             x.setBackground(Theme.pressable(Theme.fill(0, 0, this)));
             x.setOnClickListener(close);
-            r.addView(x);
+            addSafely(r, x);
         }
         return r;
     }
@@ -2578,12 +2666,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(6));
-        parent.addView(row, lp);
+        addSafely(parent, row, lp);
     }
 
     private ScrollView scroll(View v) {
         ScrollView s = new ScrollView(this);
-        s.addView(v);
+        addSafely(s, v);
         return s;
     }
 
@@ -2610,21 +2698,21 @@ public class MainActivity extends Activity {
         Theme.pad(f, dp(6), dp(6), dp(6), dp(2));
         if (label1 != null) {
             TextView a = Theme.actionBtn(this, label1, Theme.ACCENT, Color.WHITE, v -> { if (act1 != null) act1.run(); });
-            f.addView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addSafely(f, a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         if (label2 != null) {
             TextView b = Theme.actionBtn(this, label2, Theme.SURFACE2, Theme.MUTED, v -> { if (act2 != null) act2.run(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.leftMargin = dp(8);
-            f.addView(b, lp);
+            addSafely(f, b, lp);
         }
         return f;
     }
 
     private LinearLayout cardBody(String title, int iconRes, View.OnClickListener close, View content) {
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, title, iconRes, close));
-        body.addView(scroll(content));
+        addSafely(body, Theme.header(this, title, iconRes, close));
+        addSafely(body, scroll(content));
         return body;
     }
 
@@ -2662,10 +2750,10 @@ public class MainActivity extends Activity {
             }, null));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("tabs"), R.drawable.ic_tabs, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("new_tab"), () -> { setMode("browser"); newTab("", false); dismissSheet(); },
+        addSafely(body, Theme.header(this, L10n.tr("tabs"), R.drawable.ic_tabs, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("new_tab"), () -> { setMode("browser"); newTab("", false); dismissSheet(); },
                 L10n.tr("new_incognito"), () -> { setMode("browser"); newTab("", true); dismissSheet(); }),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
@@ -2673,21 +2761,21 @@ public class MainActivity extends Activity {
 
     private void customInjectionDialog() {
         LinearLayout l = dialogList();
-        l.addView(Theme.section(this, "CSS"));
+        addSafely(l, Theme.section(this, "CSS"));
         final EditText cssInp = field(App.customCss, L10n.tr("custom_css_hint"), false);
         cssInp.setSingleLine(false);
         cssInp.setMinLines(3);
-        l.addView(cssInp);
-        l.addView(Theme.section(this, "JavaScript"));
+        addSafely(l, cssInp);
+        addSafely(l, Theme.section(this, "JavaScript"));
         final EditText jsInp = field(App.customJs, L10n.tr("custom_js_hint"), false);
         jsInp.setSingleLine(false);
         jsInp.setMinLines(3);
-        l.addView(jsInp);
+        addSafely(l, jsInp);
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("custom_injection"), R.drawable.ic_sliders, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("save"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("custom_injection"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("save"), () -> {
             App.customCss = cssInp.getText().toString();
             App.customJs = jsInp.getText().toString();
             Store.saveSettings();
@@ -2727,8 +2815,8 @@ public class MainActivity extends Activity {
             dismissSheet();
         }, null));
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("site_info"), R.drawable.ic_shield, v -> dismissSheet()));
-        body.addView(scroll(l));
+        addSafely(body, Theme.header(this, L10n.tr("site_info"), R.drawable.ic_shield, v -> dismissSheet()));
+        addSafely(body, scroll(l));
         cardDialog(body);
     }
 
@@ -2737,7 +2825,7 @@ public class MainActivity extends Activity {
         final EditText jsonInp = field("", "JSON…", false);
         jsonInp.setSingleLine(false);
         jsonInp.setMinLines(4);
-        l.addView(jsonInp);
+        addSafely(l, jsonInp);
         addRow(l, rowX(L10n.tr("backup_export"), "", "↑", Theme.ACCENT, v -> {
             String json = AiHub.exportBackupJson();
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -2746,10 +2834,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, L10n.tr("backup_copied"), Toast.LENGTH_SHORT).show();
         }, null));
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("backup_import"), R.drawable.ic_sliders, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("backup_import"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("backup_import"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("backup_import"), () -> {
             if (AiHub.importBackupJson(jsonInp.getText().toString())) {
                 Theme.applyTheme(this);
                 Toast.makeText(this, L10n.tr("backup_restored"), Toast.LENGTH_SHORT).show();
@@ -2799,10 +2887,10 @@ public class MainActivity extends Activity {
                     }));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("bookmarks"), R.drawable.ic_star, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("bookmark_page"), this::bookmarkCurrent, L10n.tr("close"), null),
+        addSafely(body, Theme.header(this, L10n.tr("bookmarks"), R.drawable.ic_star, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("bookmark_page"), this::bookmarkCurrent, L10n.tr("close"), null),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
@@ -2819,10 +2907,10 @@ public class MainActivity extends Activity {
             addRow(l, rowX(h[1], h[0], "⏱", Theme.MUTED, v -> { loadInActive(h[0]); dismissSheet(); }, null));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("history"), R.drawable.ic_history, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("clear_history"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("history"), R.drawable.ic_history, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("clear_history"), () -> {
                     synchronized (App.history) { App.history.clear(); }
                     Store.saveHistory();
                     Toast.makeText(this, L10n.tr("done"), Toast.LENGTH_SHORT).show();
@@ -2851,12 +2939,69 @@ public class MainActivity extends Activity {
 
     private void downloadsDialog() {
         LinearLayout l = dialogList();
+        LinearLayout topTools = new LinearLayout(this);
+        topTools.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(topTools, dp(4), 0, dp(4), dp(8));
+        TextView turboCfg = Theme.actionBtn(this, "⚙ Turbo (" + TransferEngine.defaultThreads + "x)", Theme.SURFACE2, Theme.ACCENT,
+                v -> { dismissSheet(); transferSettingsDialog(); });
+        TextView newDl = Theme.actionBtn(this, "+ URL", Theme.ACCENT, Color.WHITE, v -> {
+            EditText uInp = field("", "https://...", false);
+            LinearLayout b = Theme.sheet(this);
+            addSafely(b, Theme.header(this, L10n.tr("turbo_dl"), R.drawable.ic_download, x -> dismissSheet()));
+            addSafely(b, uInp);
+            addSafely(b, footer(L10n.tr("save_media"), () -> {
+                String u = uInp.getText().toString().trim();
+                if (!u.isEmpty()) TransferEngine.startDownload(this, u, "", "", "", baseUa, "application/octet-stream", TransferEngine.defaultThreads);
+                dismissSheet();
+                downloadsDialog();
+            }, L10n.tr("cancel"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            cardDialog(b);
+        });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.rightMargin = dp(6);
+        addSafely(topTools, turboCfg, tlp);
+        addSafely(topTools, newDl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f));
+        addSafely(l, topTools);
+
+        java.util.List<TransferEngine.DownloadTask> txTasks = TransferEngine.snapshotTasks();
+        if (!txTasks.isEmpty()) {
+            addSafely(l, Theme.section(this, "Turbo Transfers (" + txTasks.size() + ")"));
+            for (final TransferEngine.DownloadTask tk : txTasks) {
+                long dl = tk.downloadedBytes.get();
+                int pct = tk.totalBytes > 0 ? (int) Math.min(100L, (dl * 100L) / tk.totalBytes) : ("done".equals(tk.status) ? 100 : 0);
+                String sub = tk.status.toUpperCase(java.util.Locale.US) + " · " + pct + "% · " + (dl / 1024L) + "KB"
+                        + (tk.speedBps > 0 ? " · " + (tk.speedBps / 1024L) + "KB/s" : "")
+                        + " · " + tk.threads + "x";
+                int col = "done".equals(tk.status) ? Theme.SUCCESS : ("failed".equals(tk.status) ? Theme.DANGER : ("paused".equals(tk.status) ? Theme.WARN : Theme.ACCENT));
+                String actLabel = "running".equals(tk.status) ? "⏸" : ("done".equals(tk.status) ? "▶" : "↻");
+                addRow(l, rowX(tk.filename, sub, actLabel, col, v -> {
+                    if ("running".equals(tk.status)) {
+                        TransferEngine.pause(tk.id);
+                        downloadsDialog();
+                    } else if ("done".equals(tk.status)) {
+                        try {
+                            Intent i = new Intent(Intent.ACTION_VIEW);
+                            i.setDataAndType(Uri.fromFile(new java.io.File(tk.destPath)), tk.mime);
+                            startActivity(i);
+                        } catch (Exception e) { Toast.makeText(this, tk.destPath, Toast.LENGTH_LONG).show(); }
+                    } else {
+                        TransferEngine.resume(this, tk.id);
+                        downloadsDialog();
+                    }
+                }, v -> {
+                    TransferEngine.remove(tk.id);
+                    downloadsDialog();
+                }));
+            }
+        }
+
+        addSafely(l, Theme.section(this, L10n.tr("downloads")));
         try {
             android.app.DownloadManager dm = (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
             Cursor c = dm.query(new android.app.DownloadManager.Query());
             int n = 0;
             if (c != null) {
-                while (c.moveToNext() && n++ < 50) {
+                while (c.moveToNext() && n++ < 35) {
                     final long id = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_ID));
                     String title = c.getString(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE));
                     int st = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
@@ -2880,13 +3025,15 @@ public class MainActivity extends Activity {
                 }
                 c.close();
             }
-            if (n == 0) addRow(l, row(L10n.tr("no_downloads"), "", null));
-        } catch (Exception e) { addRow(l, row(L10n.tr("no_downloads"), String.valueOf(e), null)); }
+            if (n == 0 && txTasks.isEmpty()) addRow(l, row(L10n.tr("no_downloads"), "", null));
+        } catch (Exception e) {
+            if (txTasks.isEmpty()) addRow(l, row(L10n.tr("no_downloads"), String.valueOf(e), null));
+        }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("downloads"), R.drawable.ic_download, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("close"), null, null, null),
+        addSafely(body, Theme.header(this, L10n.tr("downloads"), R.drawable.ic_download, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("close"), null, null, null),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
@@ -2898,18 +3045,18 @@ public class MainActivity extends Activity {
         final TextView count = Theme.text(this, "", Theme.MUTED, 11f);
         Theme.pad(count, dp(12), dp(2), dp(12), dp(6));
         EditText e = field("", L10n.tr("find_hint"), false);
-        l.addView(e);
-        l.addView(count);
+        addSafely(l, e);
+        addSafely(l, count);
         LinearLayout btns = new LinearLayout(this);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(btns, dp(6), dp(2), dp(6), dp(2));
         TextView prev = Theme.actionBtn(this, L10n.tr("prev"), Theme.SURFACE2, Theme.TEXT, v -> w.findNext(false));
         TextView next = Theme.actionBtn(this, L10n.tr("next"), Theme.ACCENT, Color.WHITE, v -> w.findNext(true));
-        btns.addView(prev, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addSafely(btns, prev, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         nl.leftMargin = dp(8);
-        btns.addView(next, nl);
-        l.addView(btns);
+        addSafely(btns, next, nl);
+        addSafely(l, btns);
         w.setFindListener((active, total, done) ->
                 count.setText(total + " " + L10n.tr("matches") + (total > 0 ? "  ·  " + (active + 1) + "/" + total : "")));
         e.addTextChangedListener(new TextWatcher() {
@@ -2918,10 +3065,10 @@ public class MainActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { w.findAllAsync(s.toString()); }
         });
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("find_page"), R.drawable.ic_search, v -> dismissSheet()));
-        body.addView(l);
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("next"), () -> w.findNext(true), L10n.tr("close"),
+        addSafely(body, Theme.header(this, L10n.tr("find_page"), R.drawable.ic_search, v -> dismissSheet()));
+        addSafely(body, l);
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("next"), () -> w.findNext(true), L10n.tr("close"),
                 () -> { w.clearMatches(); w.setFindListener(null); }),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
@@ -2932,7 +3079,7 @@ public class MainActivity extends Activity {
         final TextView lab = Theme.text(this, App.textZoom + L10n.tr("text_zoom_note"), Theme.TEXT, 14f);
         lab.setGravity(Gravity.CENTER);
         Theme.pad(lab, dp(12), dp(4), dp(12), dp(10));
-        l.addView(lab);
+        addSafely(l, lab);
         SeekBar sb = new SeekBar(this);
         sb.setMax(150);
         sb.setProgress(App.textZoom - 50);
@@ -2950,7 +3097,7 @@ public class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar s) { }
             @Override public void onStopTrackingTouch(SeekBar s) { Store.saveSettings(); }
         });
-        l.addView(sb);
+        addSafely(l, sb);
         LinearLayout presets = new LinearLayout(this);
         presets.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(presets, dp(6), dp(8), dp(6), dp(2));
@@ -2966,12 +3113,12 @@ public class MainActivity extends Activity {
                     });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.leftMargin = dp(4); lp.rightMargin = dp(4);
-            presets.addView(b, lp);
+            addSafely(presets, b, lp);
         }
-        l.addView(presets);
+        addSafely(l, presets);
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("text_size"), R.drawable.ic_textsize, v -> dismissSheet()));
-        body.addView(l);
+        addSafely(body, Theme.header(this, L10n.tr("text_size"), R.drawable.ic_textsize, v -> dismissSheet()));
+        addSafely(body, l);
         cardDialog(body);
     }
 
@@ -3001,17 +3148,17 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.rightMargin = dp(11);
         cb.setLayoutParams(clp);
-        r.addView(cb);
+        addSafely(r, cb);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView t1 = Theme.text(this, title, Theme.TEXT, 13f);
         t1.setSingleLine(true);
-        col.addView(t1);
+        addSafely(col, t1);
         if (sub != null && !sub.isEmpty()) {
             TextView t2 = Theme.text(this, sub, Theme.MUTED, 10.5f);
-            col.addView(t2);
+            addSafely(col, t2);
         }
-        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addSafely(r, col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         View.OnClickListener toggle = v -> {
             cb.setChecked(!cb.isChecked());
             onChange.set(cb.isChecked());
@@ -3025,13 +3172,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(4), 0, dp(4), dp(6));
-        parent.addView(v, lp);
+        addSafely(parent, v, lp);
     }
 
     private void settingsDialog() {
         LinearLayout l = dialogList();
 
-        l.addView(Theme.section(this, L10n.tr("appearance")));
+        addSafely(l, Theme.section(this, L10n.tr("appearance")));
         LinearLayout langs = new LinearLayout(this);
         langs.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(langs, dp(10), dp(2), dp(10), dp(8));
@@ -3046,23 +3193,23 @@ public class MainActivity extends Activity {
                     });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(8);
-            langs.addView(b, lp);
+            addSafely(langs, b, lp);
         }
-        l.addView(langs);
+        addSafely(l, langs);
 
-        l.addView(Theme.section(this, L10n.tr("search_engine")));
+        addSafely(l, Theme.section(this, L10n.tr("search_engine")));
         Spinner sp = new Spinner(this);
         String[] engines = { "Google", "Bing", "DuckDuckGo" };
         sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, engines));
         sp.setSelection("bing".equals(App.engine) ? 1 : "duckduckgo".equals(App.engine) ? 2 : 0);
         Theme.pad(sp, dp(10), 0, dp(10), dp(8));
-        l.addView(sp);
+        addSafely(l, sp);
 
-        l.addView(Theme.section(this, L10n.tr("homepage") + " — " + L10n.tr("homepage_hint")));
+        addSafely(l, Theme.section(this, L10n.tr("homepage") + " — " + L10n.tr("homepage_hint")));
         EditText home = field(App.homepage, "https://", false);
-        l.addView(home);
+        addSafely(l, home);
 
-        l.addView(Theme.section(this, L10n.tr("theme_mode")));
+        addSafely(l, Theme.section(this, L10n.tr("theme_mode")));
         LinearLayout themes = new LinearLayout(this);
         themes.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(themes, dp(10), dp(2), dp(10), dp(8));
@@ -3082,11 +3229,11 @@ public class MainActivity extends Activity {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(6);
-            themes.addView(b, lp);
+            addSafely(themes, b, lp);
         }
-        l.addView(themes);
+        addSafely(l, themes);
 
-        l.addView(Theme.section(this, L10n.tr("content_blocking")));
+        addSafely(l, Theme.section(this, L10n.tr("content_blocking")));
         final boolean[] bt = { App.blockTrackers };
         final boolean[] bi = { App.blockImages };
         final boolean[] cu = { App.cleanUrls };
@@ -3102,13 +3249,13 @@ public class MainActivity extends Activity {
         addSetting(l, switchRow(L10n.tr("block_images"), L10n.tr("block_images_sub"), bi[0], on -> bi[0] = on));
         addSetting(l, switchRow(L10n.tr("clean_urls_opt"), "", cu[0], on -> cu[0] = on));
 
-        l.addView(Theme.section(this, L10n.tr("agent_bridge")));
+        addSafely(l, Theme.section(this, L10n.tr("agent_bridge")));
         final boolean[] wd = { App.webDebug };
         addSetting(l, switchRow(L10n.tr("web_debug"), L10n.tr("web_debug_sub"), wd[0], on -> wd[0] = on));
         addRow(l, rowX(L10n.tr("agent_connect"), ":" + App.port + (App.bridgePaired ? " · Paired ✓" : ""),
                 "⚡", Theme.WARN, v -> { dismissSheet(); agentConnectDialog(); }, null));
 
-        l.addView(Theme.section(this, L10n.tr("privacy")));
+        addSafely(l, Theme.section(this, L10n.tr("privacy")));
         addRow(l, rowX(L10n.tr("shred_data"), L10n.tr("clear_cookies") + " + " + L10n.tr("clear_cache"), "🧹", Theme.DANGER, v -> {
             shredAllBrowsingData();
         }, null));
@@ -3133,10 +3280,10 @@ public class MainActivity extends Activity {
         }, null));
 
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("settings"), R.drawable.ic_sliders, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("ok"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("settings"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("ok"), () -> {
             App.engine = sp.getSelectedItemPosition() == 1 ? "bing" : sp.getSelectedItemPosition() == 2 ? "duckduckgo" : "google";
             App.homepage = home.getText().toString().trim();
             App.blockTrackers = bt[0];
@@ -3172,12 +3319,12 @@ public class MainActivity extends Activity {
     private void promptUrl(Pane p) {
         EditText e = field(p.wv != null ? p.wv.getUrl() : p.lastUrl, L10n.tr("bottom_url"), false);
         LinearLayout l = dialogList();
-        l.addView(e);
+        addSafely(l, e);
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("open_url") + " · " + p.name, R.drawable.ic_link, v -> dismissSheet()));
-        body.addView(l);
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("go"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("open_url") + " · " + p.name, R.drawable.ic_link, v -> dismissSheet()));
+        addSafely(body, l);
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("go"), () -> {
             String u = e.getText().toString().trim();
             if (u.isEmpty()) return;
             if (!u.startsWith("http")) u = "https://" + u;
@@ -3235,7 +3382,19 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == FILE_REQ && filePathCallback != null) {
             Uri[] res = null;
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) res = new Uri[]{ data.getData() };
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                    int cnt = data.getClipData().getItemCount();
+                    java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+                    for (int i = 0; i < cnt; i++) {
+                        Uri u = data.getClipData().getItemAt(i).getUri();
+                        if (u != null) uris.add(maybeStripExifUri(u));
+                    }
+                    if (!uris.isEmpty()) res = uris.toArray(new Uri[0]);
+                } else if (data.getData() != null) {
+                    res = new Uri[]{ maybeStripExifUri(data.getData()) };
+                }
+            }
             filePathCallback.onReceiveValue(res);
             filePathCallback = null;
         }
@@ -3292,6 +3451,15 @@ public class MainActivity extends Activity {
         return Theme.iconBtn(this, R.drawable.ic_menu, L10n.tr("menu"), v -> showMenu());
     }
 
+    /**
+     * Removes a view from whatever container currently holds it.
+     *
+     * Why this is needed: makeDockIcon() hands back long-lived FIELD views (aiBtn,
+     * tabsBtn …). bar.removeAllViews() only detaches DIRECT children, so such a
+     * view can keep an old parent that lives inside a detached subtree (e.g. the
+     * previous rightIcons). Adding it again then throws
+     * "The specified child already has a parent" — which crashed onCreate.
+     */
     private void rebuildDockLayout() {
         if (bar == null || pillBox == null) return;
         bar.removeAllViews();
@@ -3299,7 +3467,9 @@ public class MainActivity extends Activity {
         bar.setOrientation(verticalSide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         if (verticalSide) {
             for (String btnId : SoulEngine.toolbarButtons) {
-                bar.addView(makeDockIcon(btnId));
+                View iv = makeDockIcon(btnId);
+                detachFromParent(iv);
+                addSafely(bar, iv);
             }
             return;
         }
@@ -3310,19 +3480,29 @@ public class MainActivity extends Activity {
         LinearLayout rightIcons = new LinearLayout(this);
         rightIcons.setOrientation(LinearLayout.HORIZONTAL);
         rightIcons.setGravity(Gravity.CENTER_VERTICAL);
-        for (int i = 0; i < splitIdx; i++) bar.addView(makeDockIcon(SoulEngine.toolbarButtons.get(i)));
-        bar.addView(pillBox, new LinearLayout.LayoutParams(0, Theme.dp(this, 36), 1f));
-        for (int i = splitIdx; i < n; i++) rightIcons.addView(makeDockIcon(SoulEngine.toolbarButtons.get(i)));
+        for (int i = 0; i < splitIdx; i++) {
+            View iv = makeDockIcon(SoulEngine.toolbarButtons.get(i));
+            detachFromParent(iv);
+            addSafely(bar, iv);
+        }
+        detachFromParent(pillBox);
+        addSafely(bar, pillBox, new LinearLayout.LayoutParams(0, Theme.dp(this, 36), 1f));
+        for (int i = splitIdx; i < n; i++) {
+            View iv = makeDockIcon(SoulEngine.toolbarButtons.get(i));
+            detachFromParent(iv);
+            addSafely(rightIcons, iv);
+        }
         if (rightIcons.getChildCount() > 0) {
-            hsv.addView(rightIcons);
-            bar.addView(hsv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addSafely(hsv, rightIcons);
+            addSafely(bar, hsv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 
     private void syncBarPosition() {
         if (root == null || bar == null || content == null) return;
-        root.removeView(bar);
-        content.removeView(bar);
+        // Detach from WHATEVER currently holds it (root, content, or a wrapper):
+        // a fixed pair of removeView calls missed the wrapper case and crashed.
+        detachFromParent(bar);
         String pos = SoulEngine.barPosition;
         if ("left".equals(pos) || "right".equals(pos) || "floating".equals(pos)) {
             int dmW = getResources().getDisplayMetrics().widthPixels;
@@ -3342,13 +3522,13 @@ public class MainActivity extends Activity {
                 int yPx = Math.max(dp(8), Math.min(dmH - dp(160), (int) (dmH * (SoulEngine.barY / 100f)) - dp(24)));
                 flp.setMargins(xPx, yPx, 0, 0);
             }
-            content.addView(bar, flp);
+            addSafely(content, bar, flp);
         } else {
             int idx = "top".equals(pos) ? root.indexOfChild(content) : root.indexOfChild(content) + 1;
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(this, 46));
             barLp.setMargins(Theme.dp(this, 10), Theme.dp(this, 4), Theme.dp(this, 10), Theme.dp(this, 6));
-            root.addView(bar, Math.max(0, Math.min(root.getChildCount(), idx)), barLp);
+            addSafely(root, bar, Math.max(0, Math.min(root.getChildCount(), idx)), barLp);
         }
         rebuildDockLayout();
     }
@@ -3376,7 +3556,7 @@ public class MainActivity extends Activity {
             flp.gravity = Gravity.BOTTOM | ("left".equals(SoulEngine.floatingSide) ? Gravity.LEFT : Gravity.RIGHT);
             flp.setMargins(dp(14), dp(14), dp(14), dp(18));
         }
-        content.addView(floatingOrb, flp);
+        addSafely(content, floatingOrb, flp);
     }
 
     private void showQuickPinsMenu() {
@@ -3416,7 +3596,7 @@ public class MainActivity extends Activity {
 
     private void soulCustomizerDialog() {
         LinearLayout l = dialogList();
-        l.addView(Theme.section(this, L10n.tr("bar_pos") + " (Unrestricted)"));
+        addSafely(l, Theme.section(this, L10n.tr("bar_pos") + " (Unrestricted)"));
         LinearLayout posRow = new LinearLayout(this);
         posRow.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(posRow, dp(4), 0, dp(4), dp(8));
@@ -3436,11 +3616,11 @@ public class MainActivity extends Activity {
             b.setTextSize(10f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(3);
-            posRow.addView(b, lp);
+            addSafely(posRow, b, lp);
         }
-        l.addView(posRow);
+        addSafely(l, posRow);
 
-        l.addView(Theme.section(this, L10n.tr("menu_layout")));
+        addSafely(l, Theme.section(this, L10n.tr("menu_layout")));
         LinearLayout mRow = new LinearLayout(this);
         mRow.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(mRow, dp(4), 0, dp(4), dp(8));
@@ -3454,11 +3634,11 @@ public class MainActivity extends Activity {
             b.setTextSize(10f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(3);
-            mRow.addView(b, lp);
+            addSafely(mRow, b, lp);
         }
-        l.addView(mRow);
+        addSafely(l, mRow);
 
-        l.addView(Theme.section(this, L10n.tr("speed_dial_cols") + " (2-8)"));
+        addSafely(l, Theme.section(this, L10n.tr("speed_dial_cols") + " (2-8)"));
         LinearLayout colRow = new LinearLayout(this);
         colRow.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(colRow, dp(4), 0, dp(4), dp(8));
@@ -3472,11 +3652,11 @@ public class MainActivity extends Activity {
                     });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(3);
-            colRow.addView(b, lp);
+            addSafely(colRow, b, lp);
         }
-        l.addView(colRow);
+        addSafely(l, colRow);
 
-        l.addView(Theme.section(this, L10n.tr("web_font")));
+        addSafely(l, Theme.section(this, L10n.tr("web_font")));
         LinearLayout fontRow = new LinearLayout(this);
         fontRow.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(fontRow, dp(6), 0, dp(6), dp(8));
@@ -3492,9 +3672,9 @@ public class MainActivity extends Activity {
                     });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(4);
-            fontRow.addView(b, lp);
+            addSafely(fontRow, b, lp);
         }
-        l.addView(fontRow);
+        addSafely(l, fontRow);
 
         addSetting(l, switchRow(L10n.tr("floating_orb"), SoulEngine.floatingSide + " (" + SoulEngine.floatingX + "%," + SoulEngine.floatingY + "%) · " + SoulEngine.floatingAction,
                 SoulEngine.floatingEnabled, on -> {
@@ -3515,10 +3695,10 @@ public class MainActivity extends Activity {
                 v -> elementBlockerDialog(), null));
 
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("soul_customizer"), R.drawable.ic_sliders, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("reset_defaults"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("soul_customizer"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("reset_defaults"), () -> {
             SoulEngine.resetDefaults();
             rebuildDockLayout();
             syncBarPosition();
@@ -3539,10 +3719,10 @@ public class MainActivity extends Activity {
             }));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("toolbar_editor"), R.drawable.ic_sliders, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
+        addSafely(body, Theme.header(this, L10n.tr("toolbar_editor"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
@@ -3556,10 +3736,10 @@ public class MainActivity extends Activity {
             }));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("quick_pins"), R.drawable.ic_bolt, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
+        addSafely(body, Theme.header(this, L10n.tr("quick_pins"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
@@ -3575,50 +3755,50 @@ public class MainActivity extends Activity {
             addRow(l, r);
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("menu_editor"), R.drawable.ic_menu, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
+        addSafely(body, Theme.header(this, L10n.tr("menu_editor"), R.drawable.ic_menu, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
 
     private void gestureEditorDialog() {
         LinearLayout l = dialogList();
-        l.addView(Theme.section(this, "Swipe Right"));
+        addSafely(l, Theme.section(this, "Swipe Right"));
         final Spinner spRight = new Spinner(this);
         spRight.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, SoulEngine.ALL_GESTURES));
         for (int i = 0; i < SoulEngine.ALL_GESTURES.length; i++) if (SoulEngine.ALL_GESTURES[i].equals(SoulEngine.gestureRight)) spRight.setSelection(i);
-        l.addView(spRight);
+        addSafely(l, spRight);
 
-        l.addView(Theme.section(this, "Swipe Left"));
+        addSafely(l, Theme.section(this, "Swipe Left"));
         final Spinner spLeft = new Spinner(this);
         spLeft.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, SoulEngine.ALL_GESTURES));
         for (int i = 0; i < SoulEngine.ALL_GESTURES.length; i++) if (SoulEngine.ALL_GESTURES[i].equals(SoulEngine.gestureLeft)) spLeft.setSelection(i);
-        l.addView(spLeft);
+        addSafely(l, spLeft);
 
-        l.addView(Theme.section(this, L10n.tr("floating_orb") + " (Side / Action / X% / Y%)"));
+        addSafely(l, Theme.section(this, L10n.tr("floating_orb") + " (Side / Action / X% / Y%)"));
         final Spinner spSide = new Spinner(this);
         final String[] sides = new String[]{ "right", "left", "free" };
         spSide.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, sides));
         for (int i = 0; i < sides.length; i++) if (sides[i].equals(SoulEngine.floatingSide)) spSide.setSelection(i);
-        l.addView(spSide);
+        addSafely(l, spSide);
 
         final Spinner spFloat = new Spinner(this);
         spFloat.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, SoulEngine.ALL_FLOATING_ACTIONS));
         for (int i = 0; i < SoulEngine.ALL_FLOATING_ACTIONS.length; i++) if (SoulEngine.ALL_FLOATING_ACTIONS[i].equals(SoulEngine.floatingAction)) spFloat.setSelection(i);
-        l.addView(spFloat);
+        addSafely(l, spFloat);
 
         final EditText fxInp = field(String.valueOf(SoulEngine.floatingX), "Orb X% (2-96)", false);
         final EditText fyInp = field(String.valueOf(SoulEngine.floatingY), "Orb Y% (5-95)", false);
-        l.addView(fxInp);
-        l.addView(fyInp);
+        addSafely(l, fxInp);
+        addSafely(l, fyInp);
 
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("gestures"), R.drawable.ic_sliders, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("save"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("gestures"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("save"), () -> {
             SoulEngine.gestureRight = SoulEngine.ALL_GESTURES[spRight.getSelectedItemPosition()];
             SoulEngine.gestureLeft = SoulEngine.ALL_GESTURES[spLeft.getSelectedItemPosition()];
             SoulEngine.floatingSide = sides[spSide.getSelectedItemPosition()];
@@ -3635,7 +3815,7 @@ public class MainActivity extends Activity {
     private void elementBlockerDialog() {
         LinearLayout l = dialogList();
         final EditText selInp = field("", L10n.tr("block_selector_hint"), false);
-        l.addView(selInp);
+        addSafely(l, selInp);
         addRow(l, rowX("+ .cookie-banner", "Preset Cookie Banner", "+", Theme.ACCENT, v -> {
             SoulEngine.addBlockedSelector(".cookie-banner, #cookie-notice");
             WebView w = currentWeb();
@@ -3649,10 +3829,10 @@ public class MainActivity extends Activity {
             }));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("element_blocker"), R.drawable.ic_shield, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("add"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("element_blocker"), R.drawable.ic_shield, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("add"), () -> {
             SoulEngine.addBlockedSelector(selInp.getText().toString());
             WebView w = currentWeb();
             if (w != null) injectAgent(w);
@@ -3743,10 +3923,10 @@ public class MainActivity extends Activity {
             }, null));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("media_sniffer"), R.drawable.ic_download, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("reload"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("media_sniffer"), R.drawable.ic_download, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("reload"), () -> {
             rescanMediaSnifferNow();
             dismissSheet();
         }, L10n.tr("close"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3874,9 +4054,9 @@ public class MainActivity extends Activity {
         final EditText nameInp = field("", "Script Name", false);
         final EditText matchInp = field("*", "Host match (* or tradingview.com)", false);
         final EditText codeInp = field("", "JavaScript...", true);
-        l.addView(nameInp);
-        l.addView(matchInp);
-        l.addView(codeInp);
+        addSafely(l, nameInp);
+        addSafely(l, matchInp);
+        addSafely(l, codeInp);
         addRow(l, rowX("+ Anti-Cookie Popup Guard", "*.com / *", "+", Theme.ACCENT, v -> {
             App.userScripts.add(new App.UserScript("us_" + System.currentTimeMillis(), "Anti-Cookie Popup", "*",
                     "document.querySelectorAll('.cookie-banner,#cookie-notice,.consent-modal').forEach(function(e){e.remove()});", true));
@@ -3891,10 +4071,10 @@ public class MainActivity extends Activity {
                     v -> { synchronized (App.userScripts) { App.userScripts.remove(us); } Store.saveScripts(); userscriptsDialog(); }));
         }
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("userscripts"), R.drawable.ic_sliders, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("add"), () -> {
+        addSafely(body, Theme.header(this, L10n.tr("userscripts"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("add"), () -> {
             String n = nameInp.getText().toString().trim();
             String m = matchInp.getText().toString().trim();
             String c = codeInp.getText().toString();
@@ -3922,10 +4102,10 @@ public class MainActivity extends Activity {
         addRow(l, row("Java Heap", (totalMb - freeMb) + " MB used / " + totalMb + " MB", null));
         addRow(l, row(L10n.tr("shred_data"), L10n.tr("clear_cache"), v -> { shredAllBrowsingData(); dismissSheet(); }));
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("perf_diag"), R.drawable.ic_bolt, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("close"), null, null, null),
+        addSafely(body, Theme.header(this, L10n.tr("perf_diag"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("close"), null, null, null),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
@@ -3949,17 +4129,17 @@ public class MainActivity extends Activity {
             b.setTextSize(10f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(3);
-            tabsRow.addView(b, lp);
+            addSafely(tabsRow, b, lp);
         }
-        l.addView(tabsRow);
+        addSafely(l, tabsRow);
 
         if ("notes".equals(sec)) {
             final EditText titleInp = field("", "Title", false);
             final EditText bodyInp = field("", "Note text...", false);
             bodyInp.setSingleLine(false);
             bodyInp.setMinLines(2);
-            l.addView(titleInp);
-            l.addView(bodyInp);
+            addSafely(l, titleInp);
+            addSafely(l, bodyInp);
             addRow(l, rowX("+ " + L10n.tr("save_note"), L10n.tr("notes_scratch"), "+", Theme.ACCENT, v -> {
                 if (bodyInp.getText().toString().trim().isEmpty() && titleInp.getText().toString().trim().isEmpty()) return;
                 ProTools.upsertNote("", titleInp.getText().toString().trim(), bodyInp.getText().toString(), "");
@@ -3974,7 +4154,7 @@ public class MainActivity extends Activity {
             }
         } else if ("rss".equals(sec)) {
             final EditText feedInp = field("", "https://hnrss.org/frontpage", false);
-            l.addView(feedInp);
+            addSafely(l, feedInp);
             addRow(l, rowX("+ " + L10n.tr("add") + " RSS / " + L10n.tr("reload"), ProTools.feeds.size() + " feeds", "↻", Theme.ACCENT, v -> {
                 String u = feedInp.getText().toString().trim();
                 if (!u.isEmpty()) ProTools.addFeedSub(u, "");
@@ -4019,8 +4199,8 @@ public class MainActivity extends Activity {
             final EditText fcInp = field("", "File contents...", false);
             fcInp.setSingleLine(false);
             fcInp.setMinLines(2);
-            l.addView(fnInp);
-            l.addView(fcInp);
+            addSafely(l, fnInp);
+            addSafely(l, fcInp);
             addRow(l, rowX("+ " + L10n.tr("save"), L10n.tr("workspace_files"), "+", Theme.ACCENT, v -> {
                 String fn = fnInp.getText().toString().trim();
                 if (!fn.isEmpty()) { ProTools.writeWorkspaceFile(this, fn, fcInp.getText().toString()); superAppTabDialog("files"); }
@@ -4039,8 +4219,8 @@ public class MainActivity extends Activity {
         } else if ("monitor".equals(sec)) {
             final EditText urlInp = field("", "https://...", false);
             final EditText kwInp = field("", "Optional keyword to watch", false);
-            l.addView(urlInp);
-            l.addView(kwInp);
+            addSafely(l, urlInp);
+            addSafely(l, kwInp);
             addRow(l, rowX("+ " + L10n.tr("add") + " Watch / " + L10n.tr("check_now"), ProTools.monitors.size() + " rules", "⏱", Theme.ACCENT, v -> {
                 String u = urlInp.getText().toString().trim();
                 if (!u.isEmpty()) ProTools.addMonitor("", u, kwInp.getText().toString().trim(), 15);
@@ -4083,10 +4263,10 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("super_hub"), R.drawable.ic_bolt, v -> dismissSheet()));
-        body.addView(scroll(l));
-        body.addView(Theme.rule(this));
-        body.addView(footer(L10n.tr("close"), null, null, null),
+        addSafely(body, Theme.header(this, L10n.tr("super_hub"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("close"), null, null, null),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
@@ -4126,7 +4306,7 @@ public class MainActivity extends Activity {
         LinearLayout l = dialogList();
         TextView prev = Theme.text(this, extraUrl.length() > 140 ? extraUrl.substring(0, 140) + "…" : extraUrl, Theme.MUTED, 11.5f);
         Theme.pad(prev, dp(10), dp(4), dp(10), dp(8));
-        l.addView(prev);
+        addSafely(l, prev);
 
         if (isImage) {
             addRow(l, rowX(L10n.tr("save_media"), "Image / Media", "↓", Theme.SUCCESS, v -> {
@@ -4180,8 +4360,8 @@ public class MainActivity extends Activity {
         }, null));
 
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, isImage ? "Image Context" : "Link Context", R.drawable.ic_link, v -> dismissSheet()));
-        body.addView(scroll(l));
+        addSafely(body, Theme.header(this, isImage ? "Image Context" : "Link Context", R.drawable.ic_link, v -> dismissSheet()));
+        addSafely(body, scroll(l));
         cardDialog(body);
     }
 
@@ -4205,7 +4385,7 @@ public class MainActivity extends Activity {
             LinearLayout l = dialogList();
             TextView meta = Theme.text(this, "<" + tag + "> " + sel + "\n" + (text.length() > 140 ? text.substring(0, 140) + "…" : text), Theme.MUTED, 11.5f);
             Theme.pad(meta, dp(10), dp(4), dp(10), dp(8));
-            l.addView(meta);
+            addSafely(l, meta);
 
             addRow(l, rowX(L10n.tr("hide_element"), sel, "🛡", Theme.DANGER, v -> {
                 SoulEngine.addBlockedSelector(sel);
@@ -4248,8 +4428,8 @@ public class MainActivity extends Activity {
             }
 
             LinearLayout body = Theme.sheet(this);
-            body.addView(Theme.header(this, L10n.tr("element_picker"), R.drawable.ic_search, v -> dismissSheet()));
-            body.addView(scroll(l));
+            addSafely(body, Theme.header(this, L10n.tr("element_picker"), R.drawable.ic_search, v -> dismissSheet()));
+            addSafely(body, scroll(l));
             cardDialog(body);
         } catch (Exception ignored) { }
     }
@@ -4295,13 +4475,13 @@ public class MainActivity extends Activity {
             b.setTextSize(10.5f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(4);
-            tabsRow.addView(b, lp);
+            addSafely(tabsRow, b, lp);
         }
-        l.addView(tabsRow);
+        addSafely(l, tabsRow);
 
         if ("presets".equals(tabSec)) {
             final EditText nameInp = field("", "Preset Name", false);
-            l.addView(nameInp);
+            addSafely(l, nameInp);
             addRow(l, rowX("+ " + L10n.tr("save_preset"), "Top + Bottom URLs", "+", Theme.SUCCESS, v -> {
                 String nm = nameInp.getText().toString().trim();
                 if (nm.isEmpty()) nm = "Pair " + (ProTools.splitPresets.size() + 1);
@@ -4334,7 +4514,7 @@ public class MainActivity extends Activity {
             final EditText prInp = field("", "Prompt for AI Pane / Both Panes...", false);
             prInp.setSingleLine(false);
             prInp.setMinLines(2);
-            l.addView(prInp);
+            addSafely(l, prInp);
             addRow(l, rowX("⚡ " + L10n.tr("send_to_ai"), "Extract Top Readable Page -> Bottom AI", "→", Theme.ACCENT, v -> {
                 WebView tw = "split".equals(App.mode) && App.top != null ? App.top.wv : currentWeb();
                 if (tw == null) return;
@@ -4355,7 +4535,7 @@ public class MainActivity extends Activity {
                     broadcastPromptBothPanes(txt);
                 }
             }, null));
-            l.addView(Theme.section(this, L10n.tr("prompt_snippets")));
+            addSafely(l, Theme.section(this, L10n.tr("prompt_snippets")));
             synchronized (ProTools.snippets) {
                 for (final ProTools.PromptSnippet sn : new ArrayList<>(ProTools.snippets)) {
                     addRow(l, rowX(sn.name, sn.template, "✎", Theme.SUCCESS, v -> {
@@ -4369,8 +4549,8 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("split_presets"), R.drawable.ic_layout, v -> dismissSheet()));
-        body.addView(scroll(l));
+        addSafely(body, Theme.header(this, L10n.tr("split_presets"), R.drawable.ic_layout, v -> dismissSheet()));
+        addSafely(body, scroll(l));
         cardDialog(body);
     }
 
@@ -4386,15 +4566,15 @@ public class MainActivity extends Activity {
             b.setTextSize(10f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(3);
-            tabsRow.addView(b, lp);
+            addSafely(tabsRow, b, lp);
         }
-        l.addView(tabsRow);
+        addSafely(l, tabsRow);
 
         if ("recipes".equals(tabSec)) {
             final EditText rName = field("", "Recipe name (e.g. price_feed)", false);
             final EditText rUrl = field(currentWeb() != null && currentWeb().getUrl() != null ? currentWeb().getUrl() : "https://news.ycombinator.com", "https://...", false);
             final EditText rSel = field("h1,h2,h3,.titleline>a", "CSS Selector", false);
-            l.addView(rName); l.addView(rUrl); l.addView(rSel);
+            addSafely(l, rName); addSafely(l, rUrl); addSafely(l, rSel);
             addRow(l, rowX("+ Create Site API Recipe", "GET http://127.0.0.1:" + App.port + "/recipes?action=run&name=...", "+", Theme.SUCCESS, v -> {
                 ProTools.upsertRecipe("", rName.getText().toString(), rUrl.getText().toString(), "GET", rSel.getText().toString(), "", "json", 60);
                 recipesAndCliDialog("recipes");
@@ -4432,7 +4612,7 @@ public class MainActivity extends Activity {
             tv.setTextIsSelectable(true);
             Theme.pad(tv, dp(10), dp(8), dp(10), dp(8));
             tv.setBackground(Theme.card(Theme.SURFACE2, Theme.BORDER, 10, this));
-            l.addView(tv);
+            addSafely(l, tv);
             addRow(l, rowX(L10n.tr("export_cli"), "Copy python3 tvagent CLI to clipboard", "📋", Theme.SUCCESS, v -> {
                 ProTools.setClipboardText(this, script);
                 Toast.makeText(this, L10n.tr("copied"), Toast.LENGTH_SHORT).show();
@@ -4440,8 +4620,8 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout body = Theme.sheet(this);
-        body.addView(Theme.header(this, L10n.tr("site_recipes"), R.drawable.ic_bolt, v -> dismissSheet()));
-        body.addView(scroll(l));
+        addSafely(body, Theme.header(this, L10n.tr("site_recipes"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, scroll(l));
         cardDialog(body);
     }
 
@@ -4452,5 +4632,683 @@ public class MainActivity extends Activity {
             ttsEngine = null;
         }
         super.onDestroy();
+    }
+
+    private Uri maybeStripExifUri(Uri uri) {
+        if (uri == null || !TransferEngine.stripExif) return uri;
+        try {
+            String mime = getContentResolver().getType(uri);
+            String str = uri.toString().toLowerCase(java.util.Locale.US);
+            boolean isJpg = (mime != null && (mime.contains("jpeg") || mime.contains("jpg"))) || str.endsWith(".jpg") || str.endsWith(".jpeg");
+            if (!isJpg) return uri;
+            InputStream is = getContentResolver().openInputStream(uri);
+            if (is == null) return uri;
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = is.read(buf)) != -1 && bos.size() < TransferEngine.maxUploadMb * 1024L * 1024L) {
+                bos.write(buf, 0, n);
+            }
+            is.close();
+            byte[] clean = TransferEngine.stripJpegExif(bos.toByteArray());
+            java.io.File out = new java.io.File(getCacheDir(), "clean_" + System.currentTimeMillis() + ".jpg");
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+            fos.write(clean);
+            fos.close();
+            return Uri.fromFile(out);
+        } catch (Throwable ignored) {}
+        return uri;
+    }
+
+    private boolean openRichUploadChooser(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams params) {
+        if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+        filePathCallback = cb;
+        fileAllowMultiple = params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+
+        LinearLayout l = dialogList();
+        addRow(l, rowX("System File Picker" + (fileAllowMultiple ? " (Multi)" : ""),
+                "EXIF Privacy Strip: " + (TransferEngine.stripExif ? "ON" : "OFF"), "📁", Theme.ACCENT, v -> {
+                    dismissSheet();
+                    Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    if (fileAllowMultiple) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    try { startActivityForResult(Intent.createChooser(i, "Choose file"), FILE_REQ); }
+                    catch (Exception e) {
+                        if (filePathCallback != null) { filePathCallback.onReceiveValue(null); filePathCallback = null; }
+                    }
+                }, null));
+
+        java.util.List<TransferEngine.DownloadTask> tasks = TransferEngine.snapshotTasks();
+        if (!tasks.isEmpty()) {
+            addSafely(l, Theme.section(this, "Recent Turbo Downloads"));
+            for (final TransferEngine.DownloadTask t : tasks) {
+                if (!"done".equals(t.status)) continue;
+                final java.io.File f = new java.io.File(t.destPath);
+                if (!f.exists()) continue;
+                addRow(l, rowX(t.filename, (f.length() / 1024L) + " KB", "↑", Theme.SUCCESS, v -> {
+                    if (filePathCallback != null) {
+                        filePathCallback.onReceiveValue(new Uri[]{ Uri.fromFile(f) });
+                        filePathCallback = null;
+                    }
+                    dismissSheet();
+                }, null));
+            }
+        }
+
+        java.io.File wsDir = ProTools.workspaceDir(this);
+        java.io.File[] wsFiles = wsDir != null ? wsDir.listFiles() : null;
+        if (wsFiles != null && wsFiles.length > 0) {
+            addSafely(l, Theme.section(this, L10n.tr("workspace_files")));
+            for (final java.io.File f : wsFiles) {
+                if (f == null || !f.isFile()) continue;
+                addRow(l, rowX(f.getName(), (f.length() / 1024L) + " KB", "📄", Theme.ACCENT, v -> {
+                    if (filePathCallback != null) {
+                        filePathCallback.onReceiveValue(new Uri[]{ Uri.fromFile(f) });
+                        filePathCallback = null;
+                    }
+                    dismissSheet();
+                }, null));
+            }
+        }
+
+        addRow(l, rowX("⚙ " + L10n.tr("rich_upload"), "Configure EXIF strip & max upload MB", "⚙", Theme.WARN, v -> {
+            if (filePathCallback != null) { filePathCallback.onReceiveValue(null); filePathCallback = null; }
+            dismissSheet();
+            transferSettingsDialog();
+        }, null));
+
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("rich_upload"), R.drawable.ic_download, v -> {
+            if (filePathCallback != null) { filePathCallback.onReceiveValue(null); filePathCallback = null; }
+            dismissSheet();
+        }));
+        addSafely(body, scroll(l));
+        cardDialog(body);
+        return true;
+    }
+
+    private void openSectionSettings(String key) {
+        if ("stealth".equals(key)) { stealthDialog(); return; }
+        if ("downloads".equals(key) || "mediaSniffer".equals(key)) { transferSettingsDialog(); return; }
+        if ("telegram".equals(key)) { telegramSettingsDialog(); return; }
+        if ("instagram".equals(key)) { instagramSettingsDialog(); return; }
+        if ("macros".equals(key)) { macrosVaultDialog("macros"); return; }
+        if ("soulCustomizer".equals(key) || "darkPage".equals(key)) { soulCustomizerDialog(); return; }
+        if ("elementPicker".equals(key) || "elementBlocker".equals(key)) { elementBlockerDialog(); return; }
+        if ("recipes".equals(key) || "xhrCapture".equals(key)) { recipesAndCliDialog("recipes"); return; }
+        if ("splitPresets".equals(key) || "aiAsk".equals(key)) { splitPresetsAndAiDialog("presets"); return; }
+        if ("superHub".equals(key)) { superAppTabDialog("notes"); return; }
+        if ("customCssJs".equals(key)) { customInjectionDialog(); return; }
+        if ("siteShield".equals(key)) { siteInfoDialog(); return; }
+        if ("userscripts".equals(key)) { userscriptsDialog(); return; }
+        if ("perf".equals(key)) { perfDiagnosticsDialog(); return; }
+        if ("readerMode".equals(key)) { textSizeDialog(); return; }
+        if ("translate".equals(key)) { translateDialog(); return; }
+        if ("agentConnect".equals(key)) { agentConnectDialog(); return; }
+        if ("bookmarks".equals(key)) { bookmarksDialog(); return; }
+        if ("history".equals(key)) { historyDialog(); return; }
+        if ("tabs".equals(key)) { tabSwitcher(); return; }
+        settingsDialog();
+    }
+
+    private void stealthDialog() {
+        LinearLayout l = dialogList();
+        addSetting(l, switchRow("Clean Mobile UA (strip ; wv)", "Masks embedded WebView marker in HTTP & JS UA", StealthEngine.cleanMobileUa, on -> { StealthEngine.cleanMobileUa = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Hide navigator.webdriver + userAgentData", "Aligns Chromium client hints & window.chrome", StealthEngine.hideWebdriver, on -> { StealthEngine.hideWebdriver = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Hide window.TW & non-enumerable bridge", "Prevents bot-scripts scanning global enumerable keys", StealthEngine.hideTw, on -> { StealthEngine.hideTw = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Early Stealth Injection (onPageStarted)", "Patches navigator before page anti-bot scripts execute", StealthEngine.earlyInject, on -> { StealthEngine.earlyInject = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Strip X-Requested-With Header", "Suppresses app package leakage via safe reflection", StealthEngine.stripXrw, on -> { StealthEngine.stripXrw = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Challenge-Safe Auto-Pause", "Pauses automation loops on Cloudflare/Turnstile/hCaptcha", StealthEngine.challengeSafe, on -> { StealthEngine.challengeSafe = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Human Touch Jitter (±2.5px + variable ms)", "Humanizes AgentA11y tap coordinates & press duration", StealthEngine.humanJitter, on -> { StealthEngine.humanJitter = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Human Curved Swipes (Quadratic Bezier)", "Adds slight natural arc to swipe gestures", StealthEngine.humanSwipe, on -> { StealthEngine.humanSwipe = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("XHR Capture Hook (" + (App.netCapOn ? "ON" : "OFF") + ")", "Keep OFF on 2GB RAM unless debugging site APIs", App.netCapOn, on -> { App.netCapOn = on; Store.saveSettings(); }));
+
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("stealth_engine"), R.drawable.ic_shield, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("done"), null, null, null),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
+    private void transferSettingsDialog() {
+        LinearLayout l = dialogList();
+        addSafely(l, Theme.section(this, "Download Threads (" + TransferEngine.defaultThreads + "x parallel)"));
+        LinearLayout thRow = new LinearLayout(this);
+        thRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(thRow, dp(4), 0, dp(4), dp(8));
+        for (final int n : new int[]{ 1, 2, 4, 6, 8 }) {
+            boolean act = TransferEngine.defaultThreads == n;
+            TextView b = Theme.actionBtn(this, n + "x", act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                TransferEngine.defaultThreads = n;
+                TransferEngine.saveConfig();
+                transferSettingsDialog();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(thRow, b, lp);
+        }
+        addSafely(l, thRow);
+
+        addSetting(l, switchRow("Use Turbo Multi-Thread Downloader", "Chunked Range downloads with Pause/Resume", TransferEngine.preferTurbo, on -> { TransferEngine.preferTurbo = on; TransferEngine.saveConfig(); }));
+        addSetting(l, switchRow("Wi-Fi Only Transfers", "Pause downloads automatically on cellular data", TransferEngine.wifiOnly, on -> { TransferEngine.wifiOnly = on; TransferEngine.saveConfig(); }));
+        addSetting(l, switchRow("Strip JPEG EXIF GPS/Camera Metadata", "Privacy scrub before uploading photos", TransferEngine.stripExif, on -> { TransferEngine.stripExif = on; TransferEngine.saveConfig(); }));
+
+        addSafely(l, Theme.section(this, "Download Subfolder"));
+        final EditText subInp = field(TransferEngine.customSubdir, "TVAgent", false);
+        addSafely(l, subInp);
+
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("turbo_dl"), R.drawable.ic_download, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("save"), () -> {
+            String dir = TransferEngine.sanitizeName(subInp.getText().toString().trim());
+            if (!dir.isEmpty()) TransferEngine.customSubdir = dir;
+            TransferEngine.saveConfig();
+            Toast.makeText(this, L10n.tr("done"), Toast.LENGTH_SHORT).show();
+        }, L10n.tr("close"), null),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
+    private void telegramSettingsDialog() {
+        LinearLayout l = dialogList();
+        addSafely(l, Theme.section(this, "Telegram Transport Mode"));
+        LinearLayout mRow = new LinearLayout(this);
+        mRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(mRow, dp(4), 0, dp(4), dp(8));
+        for (final String m : new String[]{ "bot", "tdlib", "web" }) {
+            boolean act = m.equals(TelegramHub.preferredMode);
+            TextView b = Theme.actionBtn(this, m.toUpperCase(java.util.Locale.US), act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                TelegramHub.preferredMode = m;
+                TelegramHub.saveConfig();
+                telegramSettingsDialog();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(mRow, b, lp);
+        }
+        addSafely(l, mRow);
+
+        addSafely(l, Theme.section(this, "Bot API Token (@BotFather)"));
+        final EditText tokInp = field(TelegramHub.botToken, "123456:ABC-DEF...", false);
+        addSafely(l, tokInp);
+
+        addSafely(l, Theme.section(this, "TDLib (armeabi-v7a libtdjson.so: " + (TelegramHub.probeTdlib(this) ? "LOADED ✓" : "Not present") + ")"));
+        final EditText apiIdInp = field(TelegramHub.apiId, "api_id (optional for TDLib)", false);
+        final EditText apiHashInp = field(TelegramHub.apiHash, "api_hash (optional for TDLib)", false);
+        addSafely(l, apiIdInp);
+        addSafely(l, apiHashInp);
+        addSetting(l, switchRow("Lite Media Saver (Text-first)", "Optimized for ARMv7 2GB RAM", TelegramHub.liteMedia, on -> { TelegramHub.liteMedia = on; TelegramHub.saveConfig(); }));
+
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("tg_native"), R.drawable.ic_share, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("save"), () -> {
+            TelegramHub.botToken = tokInp.getText().toString().trim();
+            TelegramHub.apiId = apiIdInp.getText().toString().trim();
+            TelegramHub.apiHash = apiHashInp.getText().toString().trim();
+            TelegramHub.saveConfig();
+            if ("telegram".equals(App.mode)) renderTelegramScreen();
+            Toast.makeText(this, L10n.tr("done"), Toast.LENGTH_SHORT).show();
+        }, L10n.tr("close"), null),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
+    private void instagramSettingsDialog() {
+        LinearLayout l = dialogList();
+        addSetting(l, switchRow("Clean Feed (Hide Suggested/Sponsored)", "Strips algorithmic upsells & nagging banners", App.instaCleanFeed, on -> { App.instaCleanFeed = on; Store.saveSettings(); injectInstaLiteJs(); }));
+        addSetting(l, switchRow("Disable Video Autoplay", "Huge RAM/battery saver on ARMv7 2GB phones", App.instaNoAutoplay, on -> { App.instaNoAutoplay = on; Store.saveSettings(); injectInstaLiteJs(); }));
+        addSetting(l, switchRow("Data Saver Mode", "Preload metadata=none on inline videos", App.instaDataSaver, on -> { App.instaDataSaver = on; Store.saveSettings(); injectInstaLiteJs(); }));
+        addRow(l, rowX("Clear Instagram Cookies", "Sign out & reset session", "🧹", Theme.DANGER, v -> {
+            CookieManager.getInstance().setCookie("https://www.instagram.com", "sessionid=; Max-Age=0");
+            if (App.instaPane.wv != null) App.instaPane.wv.reload();
+            Toast.makeText(this, L10n.tr("done"), Toast.LENGTH_SHORT).show();
+            dismissSheet();
+        }, null));
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("ig_lite"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("done"), null, null, null),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
+    private void macrosVaultDialog(final String sec) {
+        LinearLayout l = dialogList();
+        LinearLayout tabsRow = new LinearLayout(this);
+        tabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(tabsRow, dp(4), 0, dp(4), dp(8));
+        for (final String[] t : new String[][]{ { "macros", "Macros (" + ProTools.macros.size() + ")" }, { "sessions", "Sessions (" + ProTools.sessions.size() + ")" } }) {
+            boolean act = t[0].equals(sec);
+            TextView b = Theme.actionBtn(this, t[1], act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> macrosVaultDialog(t[0]));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(tabsRow, b, lp);
+        }
+        addSafely(l, tabsRow);
+
+        if ("macros".equals(sec)) {
+            final EditText mName = field("", "Macro name (e.g. CheckPrice)", false);
+            final EditText mUrl = field(currentWeb() != null && currentWeb().getUrl() != null ? currentWeb().getUrl() : "https://example.com", "Start URL", false);
+            addSafely(l, mName);
+            addSafely(l, mUrl);
+            addRow(l, rowX("+ Save Quick Goto Macro", "Saves current URL open step", "+", Theme.SUCCESS, v -> {
+                String nm = mName.getText().toString().trim();
+                if (nm.isEmpty()) nm = "Macro " + (ProTools.macros.size() + 1);
+                String steps = "[{\"op\":\"goto\",\"url\":" + JSONObject.quote(mUrl.getText().toString().trim()) + "}]";
+                ProTools.upsertMacro("", nm, steps);
+                macrosVaultDialog("macros");
+            }, null));
+            synchronized (ProTools.macros) {
+                for (final ProTools.Macro mc : new ArrayList<>(ProTools.macros)) {
+                    addRow(l, rowX(mc.name, mc.stepsJson, "▶", Theme.ACCENT, v -> {
+                        dismissSheet();
+                        runMacroSteps(mc);
+                    }, v -> { ProTools.deleteMacro(mc.id); macrosVaultDialog("macros"); }));
+                }
+            }
+        } else {
+            final EditText sName = field("", "Session name (e.g. account_1)", false);
+            addSafely(l, sName);
+            addRow(l, rowX("+ Snapshot Current Site Session", "Saves cookies for current URL", "+", Theme.SUCCESS, v -> {
+                WebView w = currentWeb();
+                String u = w != null && w.getUrl() != null ? w.getUrl() : "";
+                if (u.isEmpty()) { Toast.makeText(this, L10n.tr("no_page"), Toast.LENGTH_SHORT).show(); return; }
+                String nm = sName.getText().toString().trim();
+                if (nm.isEmpty()) nm = Uri.parse(u).getHost();
+                String ck = CookieManager.getInstance().getCookie(u);
+                ProTools.saveSession(nm, u, ck == null ? "" : ck, "{}");
+                macrosVaultDialog("sessions");
+            }, null));
+            synchronized (ProTools.sessions) {
+                for (final ProTools.SessionEntry ss : new ArrayList<>(ProTools.sessions)) {
+                    addRow(l, rowX(ss.name, ss.url + " (" + ss.cookies.length() + " B)", "↻", Theme.SUCCESS, v -> {
+                        restoreSessionEntry(ss);
+                        dismissSheet();
+                    }, v -> { ProTools.deleteSession(ss.id); macrosVaultDialog("sessions"); }));
+                }
+            }
+        }
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("macros_vault"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        cardDialog(body);
+    }
+
+    private void runMacroSteps(final ProTools.Macro mc) {
+        if (mc == null) return;
+        new Thread(() -> {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(mc.stepsJson);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject st = arr.optJSONObject(i);
+                    if (st == null) continue;
+                    String op = st.optString("op", "");
+                    if ("goto".equals(op)) {
+                        final String u = st.optString("url", "");
+                        App.main.post(() -> loadInActive(u));
+                        Thread.sleep(1500);
+                    } else if ("sleep".equals(op)) {
+                        Thread.sleep(Math.min(10000L, Math.max(50L, st.optLong("ms", 500L))));
+                    } else if ("eval".equals(op)) {
+                        final String js = st.optString("js", "");
+                        App.main.post(() -> {
+                            WebView w = currentWeb();
+                            if (w != null && !js.isEmpty()) w.evaluateJavascript(js, null);
+                        });
+                        Thread.sleep(400);
+                    }
+                }
+                mc.lastRun = System.currentTimeMillis();
+                ProTools.saveMacros();
+            } catch (Throwable ignored) {}
+        }, "macro-run").start();
+    }
+
+    private void restoreSessionEntry(ProTools.SessionEntry ss) {
+        if (ss == null || ss.url.isEmpty()) return;
+        CookieManager cm = CookieManager.getInstance();
+        String[] parts = ss.cookies.split(";");
+        for (String p : parts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty()) cm.setCookie(ss.url, trimmed);
+        }
+        cm.flush();
+        loadInActive(ss.url);
+        Toast.makeText(this, "Session restored: " + ss.name, Toast.LENGTH_SHORT).show();
+    }
+
+    private void renderTelegramScreen() {
+        telegramBox.removeAllViews();
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(Theme.BG);
+        Theme.pad(wrap, dp(10), dp(6), dp(10), dp(6));
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Theme.text(this, "Telegram " + ("web".equals(TelegramHub.preferredMode) ? "Web" : "Native (" + TelegramHub.preferredMode.toUpperCase(java.util.Locale.US) + ")"), Theme.TEXT, 14f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        addSafely(hdr, title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView syncBtn = Theme.actionBtn(this, "↻ Sync", Theme.SURFACE2, Theme.ACCENT, v -> {
+            new Thread(() -> {
+                try {
+                    org.json.JSONObject r = TelegramHub.syncUpdates();
+                    App.main.post(() -> {
+                        Toast.makeText(this, r.optBoolean("ok", false) ? ("Synced +" + r.optInt("added", 0)) : r.optString("error", "Err"), Toast.LENGTH_SHORT).show();
+                        renderTelegramScreen();
+                    });
+                } catch (Exception e) {
+                    App.main.post(() -> Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_SHORT).show());
+                }
+            }, "tg-sync").start();
+        });
+        syncBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        syncBtn.setTextSize(11.5f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.rightMargin = dp(6);
+        addSafely(hdr, syncBtn, slp);
+        ImageView cfg = Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> telegramSettingsDialog());
+        addSafely(hdr, cfg);
+        addSafely(wrap, hdr);
+
+        if ("web".equals(TelegramHub.preferredMode)) {
+            WebView tgw = baseWebView(false, new WebOwner() {
+                @Override public boolean desktop() { return false; }
+                @Override public boolean dark() { return Theme.DARK; }
+                @Override public String label() { return "tgweb"; }
+                @Override public void finished(WebView w, String url) {}
+                @Override public void recover() { renderTelegramScreen(); }
+            });
+            tgw.loadUrl("https://web.telegram.org/k/");
+            addSafely(wrap, tgw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            addSafely(telegramBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return;
+        }
+
+        if (TelegramHub.botToken == null || TelegramHub.botToken.trim().isEmpty()) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(Theme.card(Theme.SURFACE2, Theme.BORDER, 16, this));
+            Theme.pad(card, dp(14), dp(14), dp(14), dp(14));
+            addSafely(card, Theme.text(this, "Pure Native Telegram Client (Zero WebView RAM)", Theme.TEXT, 13.5f));
+            addSafely(card, Theme.text(this, "Enter Bot Token from @BotFather or configure libtdjson.so in Settings ⚙", Theme.MUTED, 11.5f));
+            final EditText tok = field("", "Bot Token (123456:ABC...)", false);
+            addSafely(card, tok);
+            LinearLayout actRow = new LinearLayout(this);
+            actRow.setOrientation(LinearLayout.HORIZONTAL);
+            TextView connect = Theme.actionBtn(this, "Connect Bot ✓", Theme.ACCENT, Color.WHITE, v -> {
+                TelegramHub.botToken = tok.getText().toString().trim();
+                TelegramHub.saveConfig();
+                new Thread(() -> {
+                    try {
+                        org.json.JSONObject r = TelegramHub.verifyBot();
+                        App.main.post(() -> {
+                            Toast.makeText(this, r.optBoolean("ok", false) ? ("Connected " + TelegramHub.botUsername) : "Check token", Toast.LENGTH_SHORT).show();
+                            renderTelegramScreen();
+                        });
+                    } catch (Exception ignored) {}
+                }).start();
+            });
+            TextView webSw = Theme.actionBtn(this, "Web K Mode", Theme.SURFACE, Theme.TEXT, v -> {
+                TelegramHub.preferredMode = "web";
+                TelegramHub.saveConfig();
+                renderTelegramScreen();
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.rightMargin = dp(6);
+            addSafely(actRow, connect, clp);
+            addSafely(actRow, webSw, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addSafely(card, actRow);
+            addSafely(wrap, card);
+        }
+
+        android.widget.HorizontalScrollView chatScroll = new android.widget.HorizontalScrollView(this);
+        chatScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chatStrip = new LinearLayout(this);
+        chatStrip.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(chatStrip, 0, dp(6), 0, dp(6));
+        addSafely(chatStrip, Theme.chip(this, "+ Chat/Channel", Theme.SUCCESS, Theme.SURFACE2, v -> {
+            EditText cidInp = field("", "@channel or numeric chat_id", false);
+            LinearLayout b = Theme.sheet(this);
+            addSafely(b, Theme.header(this, "Add Telegram Chat", R.drawable.ic_plus, x -> dismissSheet()));
+            addSafely(b, cidInp);
+            addSafely(b, footer(L10n.tr("add"), () -> {
+                String c = cidInp.getText().toString().trim();
+                if (!c.isEmpty()) {
+                    TelegramHub.upsertChat(c, c, "chat");
+                    TelegramHub.activeChatId = c;
+                    TelegramHub.saveConfig();
+                }
+                dismissSheet();
+                renderTelegramScreen();
+            }, L10n.tr("cancel"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            cardDialog(b);
+        }));
+        org.json.JSONArray chats = TelegramHub.chatsJson();
+        for (int i = 0; i < chats.length(); i++) {
+            final org.json.JSONObject c = chats.optJSONObject(i);
+            if (c == null) continue;
+            final String cid = c.optString("id", "");
+            boolean act = cid.equals(TelegramHub.activeChatId);
+            addSafely(chatStrip, Theme.chip(this, c.optString("title", cid), act ? Color.WHITE : Theme.TEXT, act ? Theme.ACCENT : Theme.SURFACE2, v -> {
+                TelegramHub.activeChatId = cid;
+                TelegramHub.saveConfig();
+                renderTelegramScreen();
+            }));
+        }
+        addSafely(chatScroll, chatStrip);
+        addSafely(wrap, chatScroll);
+
+        ScrollView msgScroll = new ScrollView(this);
+        LinearLayout msgCol = new LinearLayout(this);
+        msgCol.setOrientation(LinearLayout.VERTICAL);
+        Theme.pad(msgCol, dp(4), dp(4), dp(4), dp(8));
+        org.json.JSONArray msgs = TelegramHub.messagesJson(TelegramHub.activeChatId);
+        if (msgs.length() == 0) {
+            TextView empty = Theme.text(this, "No messages yet in " + (TelegramHub.activeChatId.isEmpty() ? "all chats" : TelegramHub.activeChatId) + ". Tap Sync ↻ or send below.", Theme.MUTED, 12f);
+            Theme.pad(empty, dp(10), dp(14), dp(10), dp(14));
+            addSafely(msgCol, empty);
+        } else {
+            for (int i = Math.max(0, msgs.length() - 60); i < msgs.length(); i++) {
+                org.json.JSONObject m = msgs.optJSONObject(i);
+                if (m == null) continue;
+                boolean out = m.optBoolean("outgoing", false);
+                LinearLayout bbl = new LinearLayout(this);
+                bbl.setOrientation(LinearLayout.VERTICAL);
+                bbl.setBackground(Theme.card(out ? Theme.ACCENT_SOFT : Theme.SURFACE2, Theme.BORDER_SUBTLE, 14, this));
+                Theme.pad(bbl, dp(10), dp(7), dp(10), dp(7));
+                addSafely(bbl, Theme.text(this, m.optString("sender", "User"), out ? Theme.ACCENT : Theme.SUCCESS, 10.5f));
+                addSafely(bbl, Theme.text(this, m.optString("text", ""), Theme.TEXT, 13f));
+                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                mlp.gravity = out ? Gravity.RIGHT : Gravity.LEFT;
+                mlp.setMargins(out ? dp(40) : dp(2), dp(3), out ? dp(2) : dp(40), dp(3));
+                addSafely(msgCol, bbl, mlp);
+            }
+        }
+        addSafely(msgScroll, msgCol);
+        addSafely(wrap, msgScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout comp = new LinearLayout(this);
+        comp.setOrientation(LinearLayout.HORIZONTAL);
+        comp.setGravity(Gravity.CENTER_VERTICAL);
+        Theme.pad(comp, 0, dp(4), 0, 0);
+        final EditText msgInp = field("", "Message " + (TelegramHub.activeChatId.isEmpty() ? "@chat" : TelegramHub.activeChatId) + "…", false);
+        TextView sendBtn = Theme.actionBtn(this, "Send ➤", Theme.ACCENT, Color.WHITE, v -> {
+            final String txt = msgInp.getText().toString().trim();
+            if (txt.isEmpty()) return;
+            msgInp.setText("");
+            new Thread(() -> {
+                try {
+                    org.json.JSONObject r = TelegramHub.sendMessage(TelegramHub.activeChatId, txt);
+                    App.main.post(() -> {
+                        if (!r.optBoolean("ok", false)) Toast.makeText(this, r.optString("description", r.optString("error", "Send failed")), Toast.LENGTH_SHORT).show();
+                        renderTelegramScreen();
+                    });
+                } catch (Exception e) {
+                    App.main.post(() -> Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_SHORT).show());
+                }
+            }, "tg-send").start();
+        });
+        addSafely(comp, msgInp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addSafely(comp, sendBtn);
+        addSafely(wrap, comp);
+        addSafely(telegramBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void renderInstagramScreen() {
+        instaBox.removeAllViews();
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(Theme.BG);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        Theme.pad(top, dp(10), dp(4), dp(8), dp(4));
+        top.setBackgroundColor(Theme.SURFACE);
+        TextView title = Theme.text(this, "Instagram Lite", Theme.TEXT, 13.5f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        addSafely(top, title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addSafely(top, Theme.chip(this, App.instaCleanFeed ? "Clean ✓" : "Clean ○", App.instaCleanFeed ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
+            App.instaCleanFeed = !App.instaCleanFeed; Store.saveSettings(); injectInstaLiteJs(); renderInstagramScreen();
+        }));
+        addSafely(top, Theme.chip(this, "⬇ Save Media", Theme.ACCENT, Theme.SURFACE2, v -> extractInstagramMedia()));
+        addSafely(top, Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> instagramSettingsDialog()));
+        addSafely(wrap, top);
+
+        if (App.instaPane.wv == null) {
+            App.instaPane.wv = baseWebView(false, new WebOwner() {
+                @Override public boolean desktop() { return false; }
+                @Override public boolean dark() { return Theme.DARK; }
+                @Override public String label() { return "instagram"; }
+                @Override public void finished(WebView w, String url) {
+                    App.instaPane.lastUrl = url;
+                    injectInstaLiteJs();
+                    updateBar();
+                }
+                @Override public void recover() { App.instaPane.wv = null; renderInstagramScreen(); }
+            });
+            App.instaPane.wv.loadUrl(instaUrlForTab(App.instaActiveTab));
+        }
+        addSafely(wrap, App.instaPane.wv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(Theme.SURFACE);
+        Theme.pad(nav, dp(6), dp(4), dp(6), dp(6));
+        String[][] tabs = new String[][]{
+            { "feed", "🏠 Feed", "https://www.instagram.com/" },
+            { "explore", "🔍 Search", "https://www.instagram.com/explore/" },
+            { "reels", "🎬 Reels", "https://www.instagram.com/reels/" },
+            { "dm", "💬 DMs", "https://www.instagram.com/direct/inbox/" },
+            { "saved", "👤 Profile", "https://www.instagram.com/accounts/edit/" }
+        };
+        for (final String[] tb : tabs) {
+            boolean act = tb[0].equals(App.instaActiveTab);
+            TextView b = Theme.actionBtn(this, tb[1], act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.TEXT, v -> {
+                App.instaActiveTab = tb[0];
+                if (App.instaPane.wv != null) App.instaPane.wv.loadUrl(tb[2]);
+                renderInstagramScreen();
+            });
+            b.setTextSize(10.5f);
+            b.setPadding(dp(4), dp(8), dp(4), dp(8));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            blp.rightMargin = dp(3);
+            addSafely(nav, b, blp);
+        }
+        addSafely(wrap, nav);
+        addSafely(instaBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private static String instaUrlForTab(String tab) {
+        if ("explore".equals(tab)) return "https://www.instagram.com/explore/";
+        if ("reels".equals(tab)) return "https://www.instagram.com/reels/";
+        if ("dm".equals(tab)) return "https://www.instagram.com/direct/inbox/";
+        if ("saved".equals(tab)) return "https://www.instagram.com/accounts/edit/";
+        return "https://www.instagram.com/";
+    }
+
+    public void injectInstaLiteJs() {
+        WebView w = App.instaPane.wv;
+        if (w == null) return;
+        StringBuilder js = new StringBuilder("(function(){try{");
+        if (App.instaCleanFeed) {
+            js.append("var st=document.getElementById('__tw_ig_css')||document.createElement('style');st.id='__tw_ig_css';")
+              .append("st.textContent='a[href*=\"app_store\"],[role=\"dialog\"] a[href*=\"get_the_app\"],div[data-visualcompletion=\"ignore\"] button[aria-label*=\"app\"]{display:none!important}';")
+              .append("(document.head||document.documentElement).appendChild(st);")
+              .append("document.querySelectorAll('article').forEach(function(a){var t=(a.innerText||'').slice(0,220);if(t.indexOf('Suggested for you')>=0||t.indexOf('Sponsored')>=0)a.style.display='none';});");
+        }
+        if (App.instaNoAutoplay || App.instaDataSaver) {
+            js.append("document.querySelectorAll('video').forEach(function(v){v.preload='none';v.autoplay=false;v.removeAttribute('autoplay');if(!v.paused&&!v.__twPlay){v.pause();}});");
+        }
+        js.append("}catch(e){}})();");
+        try { w.evaluateJavascript(js.toString(), null); } catch (Throwable ignored) {}
+    }
+
+    private void extractInstagramMedia() {
+        WebView w = App.instaPane.wv;
+        if (w == null) return;
+        String js = "(function(){var out=[];document.querySelectorAll('video,article img[src]').forEach(function(el){var u=el.currentSrc||el.src||'';if(u&&u.indexOf('http')===0&&u.indexOf('s150x150')<0)out.push(u);});return JSON.stringify(out.slice(0,12));})()";
+        w.evaluateJavascript(js, val -> {
+            try {
+                String unq = new org.json.JSONArray("[" + val + "]").optString(0, "[]");
+                org.json.JSONArray arr = new org.json.JSONArray(unq);
+                if (arr.length() == 0) {
+                    Toast.makeText(this, L10n.tr("no_media"), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                for (int i = 0; i < Math.min(3, arr.length()); i++) {
+                    String u = arr.optString(i, "");
+                    if (!u.isEmpty()) {
+                        TransferEngine.startDownload(this, u, "ig_" + System.currentTimeMillis() + "_" + i + (u.contains(".mp4") ? ".mp4" : ".jpg"),
+                                w.getUrl(), CookieManager.getInstance().getCookie(u), baseUa, u.contains(".mp4") ? "video/mp4" : "image/jpeg", TransferEngine.defaultThreads);
+                    }
+                }
+                Toast.makeText(this, "⬇ Turbo Downloading " + Math.min(3, arr.length()) + " IG items", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, L10n.tr("no_media"), Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    /** Detaches a view from whatever container currently holds it. */
+    private static void detachFromParent(View v) {
+        if (v == null) return;
+        try {
+            android.view.ViewParent p = v.getParent();
+            if (p instanceof ViewGroup) ((ViewGroup) p).removeView(v);
+        } catch (Exception ignored) { }
+    }
+
+    /** addView that first frees the child from a previous parent.
+     *  Tab WebViews live in the STATIC App.tabs and dock icons are field views,
+     *  so they survive an Activity re-creation with their old parent still set —
+     *  that is what produced "The specified child already has a parent". */
+    private static void addSafely(ViewGroup parent, View child) {
+        if (parent == null || child == null) return;
+        detachFromParent(child);
+        parent.addView(child);
+    }
+
+    private static void addSafely(ViewGroup parent, View child, ViewGroup.LayoutParams lp) {
+        if (parent == null || child == null) return;
+        detachFromParent(child);
+        parent.addView(child, lp);
+    }
+
+    private static void addSafely(ViewGroup parent, View child, int index, ViewGroup.LayoutParams lp) {
+        if (parent == null || child == null) return;
+        detachFromParent(child);
+        int n = parent.getChildCount();
+        parent.addView(child, Math.max(0, Math.min(n, index)), lp);
     }
 }

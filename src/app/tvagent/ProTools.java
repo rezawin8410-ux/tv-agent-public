@@ -148,6 +148,24 @@ public class ProTools {
         }
     }
 
+    public static class Macro {
+        public String id, name, stepsJson;
+        public long createdAt, lastRun;
+        public Macro(String id, String name, String stepsJson, long createdAt, long lastRun) {
+            this.id = id; this.name = name; this.stepsJson = stepsJson == null ? "[]" : stepsJson;
+            this.createdAt = createdAt; this.lastRun = lastRun;
+        }
+    }
+
+    public static class SessionEntry {
+        public String id, name, url, cookies, localStorageJson;
+        public long savedAt;
+        public SessionEntry(String id, String name, String url, String cookies, String localStorageJson, long savedAt) {
+            this.id = id; this.name = name; this.url = url; this.cookies = cookies == null ? "" : cookies;
+            this.localStorageJson = localStorageJson == null ? "{}" : localStorageJson; this.savedAt = savedAt;
+        }
+    }
+
     private static final ExecutorService IO_POOL = Executors.newSingleThreadExecutor();
     private static ScheduledExecutorService monitorSched;
 
@@ -160,6 +178,8 @@ public class ProTools {
     public static final ConcurrentHashMap<String, CachedRecipe> recipeCache = new ConcurrentHashMap<>();
     public static final ArrayList<PromptSnippet> snippets = new ArrayList<>();
     public static final ArrayList<SplitPreset> splitPresets = new ArrayList<>();
+    public static final ArrayList<Macro> macros = new ArrayList<>();
+    public static final ArrayList<SessionEntry> sessions = new ArrayList<>();
     public static final ConcurrentHashMap<String, String> customHeaders = new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String, String> notifyDecisions = new ConcurrentHashMap<>();
     public static volatile String dohProvider = "off"; // off | cloudflare | google | quad9
@@ -324,6 +344,37 @@ public class ProTools {
                             o.optString("topUrl", ""),
                             o.optString("bottomUrl", ""),
                             (float) o.optDouble("ratio", 0.5)));
+                }
+            }
+
+            JSONArray mca = new JSONArray(App.prefs.getString("pro_macros", "[]"));
+            synchronized (macros) {
+                macros.clear();
+                for (int i = 0; i < mca.length(); i++) {
+                    JSONObject o = mca.optJSONObject(i);
+                    if (o == null) continue;
+                    macros.add(new Macro(
+                            o.optString("id", "mc_" + i),
+                            o.optString("name", "Macro"),
+                            o.optString("stepsJson", "[]"),
+                            o.optLong("createdAt", 0),
+                            o.optLong("lastRun", 0)));
+                }
+            }
+
+            JSONArray ssa = new JSONArray(App.prefs.getString("pro_sessions", "[]"));
+            synchronized (sessions) {
+                sessions.clear();
+                for (int i = 0; i < ssa.length(); i++) {
+                    JSONObject o = ssa.optJSONObject(i);
+                    if (o == null) continue;
+                    sessions.add(new SessionEntry(
+                            o.optString("id", "ss_" + i),
+                            o.optString("name", "Session"),
+                            o.optString("url", ""),
+                            o.optString("cookies", ""),
+                            o.optString("localStorageJson", "{}"),
+                            o.optLong("savedAt", 0)));
                 }
             }
         } catch (Exception ignored) { }
@@ -1166,24 +1217,166 @@ public class ProTools {
         return a;
     }
 
+    /**
+     * Returns the CLI script shipped as assets/tvagent-cli.py with the endpoint
+     * baked in.
+     *
+     * The old version was assembled from string fragments inside this method and
+     * shipped three bugs that only showed up when it was actually run:
+     *   - `ai` called /ai without a pane, and /ai defaulted to the "bottom" pane
+     *     (the exchange pane) → "ai prompt box not found";
+     *   - /ai is fire-and-forget, so the script printed {"ok":true} and no answer;
+     *   - no exit code on failure.
+     * Keeping the script as a real file makes it reviewable and testable.
+     */
     public static String generateCliScript(int port, String token, String evalToken) {
-        return "#!/usr/bin/env python3\n"
-            + "# Zero-dependency TV Agent v4.8 CLI client (auto-bound to port " + port + ")\n"
-            + "import sys, json, urllib.request\n"
-            + "BASE = 'http://127.0.0.1:" + port + "'\n"
-            + "HEADERS = {'X-TV-Token': '" + token + "', 'X-TV-Eval-Token': '" + evalToken + "', 'Content-Type': 'application/json'}\n"
-            + "def call(path, data=None):\n"
-            + "  req = urllib.request.Request(BASE + path, data=(json.dumps(data).encode() if data is not None else None), headers=HEADERS)\n"
-            + "  with urllib.request.urlopen(req, timeout=20) as r: return json.loads(r.read().decode())\n"
-            + "cmd = sys.argv[1] if len(sys.argv) > 1 else 'state'\n"
-            + "arg = ' '.join(sys.argv[2:])\n"
-            + "if cmd == 'open': res = call('/goto', {'url': arg})\n"
-            + "elif cmd == 'ai': res = call('/ai', {'prompt': arg})\n"
-            + "elif cmd == 'run': res = call('/recipes', {'action': 'run', 'name': sys.argv[2] if len(sys.argv) > 2 else ''})\n"
-            + "elif cmd == 'tables': res = call('/tables', {})\n"
-            + "elif cmd == 'readable': res = call('/readable', {})\n"
-            + "elif cmd == 'xhr': res = call('/xhr', {})\n"
-            + "else: res = call('/' + cmd)\n"
-            + "print(json.dumps(res, indent=2, ensure_ascii=False))\n";
+        String tpl;
+        try {
+            tpl = AiHub.readAssetText(App.ctx, "tvagent-cli.py");
+        } catch (Throwable t) {
+            tpl = null;
+        }
+        if (tpl == null || tpl.trim().isEmpty()) {
+            return "# tvagent-cli asset missing in this build\n"
+                 + "import json, urllib.request\n"
+                 + "BASE = 'http://127.0.0.1:" + port + "'\n"
+                 + "H = {'X-TV-Token': '" + token + "', 'X-TV-Eval-Token': '" + evalToken + "'}\n";
+        }
+        return tpl.replace("__PORT__", String.valueOf(port))
+                  .replace("__TOKEN__", token == null ? "" : token)
+                  .replace("__EVAL__", evalToken == null ? "" : evalToken);
+    }
+
+    public static void saveMacros() {
+        try {
+            final JSONArray a = new JSONArray();
+            synchronized (macros) {
+                for (Macro m : macros) {
+                    a.put(new JSONObject().put("id", m.id).put("name", m.name)
+                            .put("stepsJson", m.stepsJson).put("createdAt", m.createdAt).put("lastRun", m.lastRun));
+                }
+            }
+            final String raw = a.toString();
+            IO_POOL.execute(() -> { if (App.prefs != null) App.prefs.edit().putString("pro_macros", raw).apply(); });
+        } catch (Exception ignored) { }
+    }
+
+    public static Macro upsertMacro(String id, String name, String stepsJson) {
+        synchronized (macros) {
+            if (id != null && !id.isEmpty()) {
+                for (Macro m : macros) {
+                    if (m.id.equals(id)) {
+                        m.name = name;
+                        m.stepsJson = stepsJson == null ? "[]" : stepsJson;
+                        saveMacros();
+                        return m;
+                    }
+                }
+            }
+            Macro nm = new Macro("mc_" + System.currentTimeMillis(), name, stepsJson, System.currentTimeMillis(), 0);
+            macros.add(0, nm);
+            saveMacros();
+            return nm;
+        }
+    }
+
+    public static Macro findMacro(String idOrName) {
+        if (idOrName == null) return null;
+        synchronized (macros) {
+            for (Macro m : macros) {
+                if (m.id.equals(idOrName) || m.name.equalsIgnoreCase(idOrName)) return m;
+            }
+        }
+        return null;
+    }
+
+    public static boolean deleteMacro(String id) {
+        boolean rm = false;
+        synchronized (macros) {
+            for (int i = macros.size() - 1; i >= 0; i--) {
+                if (macros.get(i).id.equals(id)) { macros.remove(i); rm = true; }
+            }
+        }
+        if (rm) saveMacros();
+        return rm;
+    }
+
+    public static JSONArray listMacrosJson() {
+        JSONArray a = new JSONArray();
+        synchronized (macros) {
+            for (Macro m : macros) {
+                try {
+                    JSONArray steps = new JSONArray(m.stepsJson);
+                    a.put(new JSONObject().put("id", m.id).put("name", m.name)
+                            .put("steps", steps).put("createdAt", m.createdAt).put("lastRun", m.lastRun));
+                } catch (Exception ignored) { }
+            }
+        }
+        return a;
+    }
+
+    public static void saveSessions() {
+        try {
+            final JSONArray a = new JSONArray();
+            synchronized (sessions) {
+                for (SessionEntry s : sessions) {
+                    a.put(new JSONObject().put("id", s.id).put("name", s.name).put("url", s.url)
+                            .put("cookies", s.cookies).put("localStorageJson", s.localStorageJson).put("savedAt", s.savedAt));
+                }
+            }
+            final String raw = a.toString();
+            IO_POOL.execute(() -> { if (App.prefs != null) App.prefs.edit().putString("pro_sessions", raw).apply(); });
+        } catch (Exception ignored) { }
+    }
+
+    public static SessionEntry saveSession(String name, String url, String cookies, String lsJson) {
+        synchronized (sessions) {
+            for (SessionEntry s : sessions) {
+                if (s.name.equalsIgnoreCase(name)) {
+                    s.url = url; s.cookies = cookies; s.localStorageJson = lsJson; s.savedAt = System.currentTimeMillis();
+                    saveSessions();
+                    return s;
+                }
+            }
+            SessionEntry ns = new SessionEntry("ss_" + System.currentTimeMillis(), name, url, cookies, lsJson, System.currentTimeMillis());
+            sessions.add(0, ns);
+            saveSessions();
+            return ns;
+        }
+    }
+
+    public static SessionEntry findSession(String idOrName) {
+        if (idOrName == null) return null;
+        synchronized (sessions) {
+            for (SessionEntry s : sessions) {
+                if (s.id.equals(idOrName) || s.name.equalsIgnoreCase(idOrName)) return s;
+            }
+        }
+        return null;
+    }
+
+    public static boolean deleteSession(String idOrName) {
+        boolean rm = false;
+        synchronized (sessions) {
+            for (int i = sessions.size() - 1; i >= 0; i--) {
+                SessionEntry s = sessions.get(i);
+                if (s.id.equals(idOrName) || s.name.equalsIgnoreCase(idOrName)) { sessions.remove(i); rm = true; }
+            }
+        }
+        if (rm) saveSessions();
+        return rm;
+    }
+
+    public static JSONArray listSessionsJson() {
+        JSONArray a = new JSONArray();
+        synchronized (sessions) {
+            for (SessionEntry s : sessions) {
+                try {
+                    a.put(new JSONObject().put("id", s.id).put("name", s.name).put("url", s.url)
+                            .put("cookieBytes", s.cookies.length()).put("savedAt", s.savedAt));
+                } catch (Exception ignored) { }
+            }
+        }
+        return a;
     }
 }

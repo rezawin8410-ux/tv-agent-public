@@ -110,10 +110,11 @@ public class Store {
             final boolean bTr = App.blockTrackers, bIm = App.blockImages, tp = App.thirdPartyCookies;
             final boolean cu = App.cleanUrls, tb = App.turboMode, pg = App.privacyGuard;
             final boolean lm = App.liteMode, hl = App.headlessLite;
+            final boolean nc = App.netCapOn, icf = App.instaCleanFeed, ina = App.instaNoAutoplay, ids = App.instaDataSaver;
             final int afs = App.autoFreezeSec;
             IO_EXEC.execute(() -> {
                 try {
-                    App.prefs.edit()
+                    android.content.SharedPreferences.Editor ed = App.prefs.edit()
                         .putString("lang", lang)
                         .putString("mode", mode)
                         .putString("engine", eng)
@@ -130,14 +131,19 @@ public class Store {
                         .putBoolean("privacyGuard", pg)
                         .putBoolean("liteMode", lm)
                         .putBoolean("headlessLite", hl)
+                        .putBoolean("netCapOn", nc)
+                        .putBoolean("instaCleanFeed", icf)
+                        .putBoolean("instaNoAutoplay", ina)
+                        .putBoolean("instaDataSaver", ids)
                         .putInt("autoFreezeSec", afs)
                         .putString("customCss", cCss)
                         .putString("customJs", cJs)
                         .putString("shieldWhitelist", wlRaw)
                         .putString("siteCustomCss", scRaw)
                         .putInt("blockedTotal", btCnt)
-                        .putString("agentScope", scope)
-                        .apply();
+                        .putString("agentScope", scope);
+                    StealthEngine.save(ed);
+                    ed.apply();
                 } catch (Exception ignored) { }
             });
             SoulEngine.save();
@@ -160,6 +166,10 @@ public class Store {
             App.privacyGuard = App.prefs.getBoolean("privacyGuard", true);
             App.liteMode = App.prefs.getBoolean("liteMode", App.lowRamDevice);
             App.headlessLite = App.prefs.getBoolean("headlessLite", true);
+            App.netCapOn = App.prefs.getBoolean("netCapOn", false);
+            App.instaCleanFeed = App.prefs.getBoolean("instaCleanFeed", true);
+            App.instaNoAutoplay = App.prefs.getBoolean("instaNoAutoplay", true);
+            App.instaDataSaver = App.prefs.getBoolean("instaDataSaver", true);
             App.autoFreezeSec = App.prefs.getInt("autoFreezeSec", App.lowRamDevice ? 120 : 180);
             App.customCss = App.prefs.getString("customCss", "");
             App.customJs = App.prefs.getString("customJs", "");
@@ -167,6 +177,7 @@ public class Store {
             String scMode = App.prefs.getString("agentScope", "full");
             App.agentScope = ("readonly".equals(scMode) || "standard".equals(scMode)) ? scMode : "full";
             SoulEngine.load();
+            StealthEngine.load(App.prefs);
 
             JSONArray wl = new JSONArray(App.prefs.getString("shieldWhitelist", "[]"));
             for (int i = 0; i < wl.length(); i++) App.shieldWhitelist.add(wl.getString(i));

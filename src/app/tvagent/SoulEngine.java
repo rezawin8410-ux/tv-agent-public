@@ -22,7 +22,8 @@ public class SoulEngine {
     );
 
     public static final List<String> ALL_MENU_ITEMS = Arrays.asList(
-            "soulCustomizer", "elementPicker", "recipes", "xhrCapture", "splitPresets",
+            "soulCustomizer", "stealthEngine", "telegramNative", "instagramLite", "macrosVault",
+            "elementPicker", "recipes", "xhrCapture", "splitPresets",
             "aiAsk", "superHub", "mediaSniffer", "bookmarks", "history", "downloads",
             "readerMode", "darkPage", "desktopSite", "customCssJs", "siteShield",
             "elementBlocker", "cleanCopy", "userscripts", "tts", "perf"

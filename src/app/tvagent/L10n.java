@@ -140,6 +140,7 @@ public class L10n {
         k("translate_inline", "ترجمهٔ درون‌صفحه", "Translate in place");
         k("translate_inline_sub", "بدون پروکسی — همین صفحه ترجمه می‌شود", "No proxy — this page is translated in place");
         k("translate_done", "بلوک ترجمه شد", "Blocks translated");
+        k("translate_google_guard", "صفحه‌های گوگل ترجمه نمی‌شوند (نشست ورود خراب می‌شود)", "Google pages are not translated (it breaks the sign-in session)");
         k("translate_page", "ترجمهٔ صفحه", "Translate page");
         k("translate_sel", "ترجمهٔ متن", "Translate text");
         k("translate_as_text", "ترجمهٔ متن انتخاب‌شده / کلیپ‌بورد", "Translate selection or clipboard");
@@ -333,5 +334,24 @@ public class L10n {
         k("bar_right", "راست", "Right");
         k("bar_float", "شناور آزاد", "Floating");
         k("quick_pins", "میانبرهای سنجاق‌شده دلخواه (نامحدود)", "Custom Quick Pins (Unlimited)");
+
+        // v4.9 Pro ARMv7: Stealth Engine, Turbo Transfer, Native Telegram, Instagram Lite & Per-Menu Settings
+        k("mode_tg", "تلگرام", "Telegram");
+        k("mode_ig", "اینستاگرام", "Insta Lite");
+        k("stealth_engine", "موتور ضدتشخیص ربات (Stealth)", "Anti-Bot Stealth Engine");
+        k("stealth_sub", "حذف نشانه‌های WebView و شبیه‌سازی لمس و مرورگر انسانی", "Mask WebView markers, UA & humanize gestures");
+        k("turbo_dl", "توربو دانلود چندنخی و آپلودر", "Turbo Multi-Thread Transfer");
+        k("turbo_dl_sub", "دانلود هم‌زمان چندرشته‌ای، توقف/ادامه و آپلود با حذف EXIF", "Chunked Range downloads, pause/resume & EXIF-safe uploads");
+        k("rich_upload", "آپلودر پیشرفته و حذف EXIF", "Rich File Uploader & EXIF Strip");
+        k("section_settings", "تنظیمات و شخصی‌سازی بخش", "Section Settings & Customization");
+        k("tg_native", "تلگرام نیتیو (Bot API / TDLib)", "Native Telegram Client");
+        k("tg_sub", "ارسال و دریافت مستقیم پیام، کانال و بات بدون نیاز به وب", "Pure native messaging, Bot API & optional TDLib engine");
+        k("ig_lite", "اینستاگرام لایت اختصاصی", "Instagram Lite App-Shell");
+        k("ig_sub", "پوسته اپ‌مانند با نوار پایین، حذف ریلزهای پیشنهادی و دانلود سریع", "Native bottom bar, clean feed & 1-tap media downloader");
+        k("macros_vault", "ماکروهای خودکار و خزانه نشست", "On-Device Macros & Session Vault");
+        k("paused", "متوقف", "Paused");
+        k("resume", "ادامه", "Resume");
+        k("pause", "توقف", "Pause");
+        k("retry", "تلاش مجدد", "Retry");
     }
 }

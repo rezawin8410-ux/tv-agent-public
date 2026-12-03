@@ -347,12 +347,21 @@ public class BridgeServer {
                     || "/tap".equals(r) || "/longpress".equals(r) || "/swipe".equals(r) || "/pinch".equals(r)
                     || "/type".equals(r) || "/key".equals(r) || "/setcookie".equals(r) || "/clear".equals(r)
                     || "/dialog".equals(r) || "/httpauth".equals(r) || "/inject".equals(r) || "/backup".equals(r)
-                    || "/readmode".equals(r) || "/translate".equals(r) || "/translate/page".equals(r) || "/webapp".equals(r);
+                    || "/readmode".equals(r) || "/translate".equals(r) || "/translate/page".equals(r) || "/webapp".equals(r)
+                    || "/a11y".equals(r) || "/a11y/action".equals(r);
             boolean mutatingBody = ("/tabs".equals(r) && b.has("action"))
                     || ("/history".equals(r) && b.optBoolean("clear"))
                     || ("/bookmarks".equals(r) && b.has("url"))
                     || ("/config".equals(r) && b.length() > 0)
                     || ("/soul".equals(r) && b.length() > 0)
+                    || ("/stealth".equals(r) && b.length() > 0)
+                    || ("/transfer".equals(r) && (b.has("action") || b.has("url") || b.has("config")))
+                    || ("/upload".equals(r) && (b.has("name") || b.has("targetUrl") || "clear".equals(b.optString("action"))))
+                    || ("/popup".equals(r) && b.has("op"))
+                    || ("/macro".equals(r) && ("upsert".equals(b.optString("action")) || "add".equals(b.optString("action")) || "delete".equals(b.optString("action")) || "run".equals(b.optString("action"))))
+                    || ("/session".equals(r) && ("save".equals(b.optString("action")) || "restore".equals(b.optString("action")) || "delete".equals(b.optString("action"))))
+                    || ("/tg".equals(r) && ("setConfig".equals(b.optString("op")) || "config".equals(b.optString("op")) || "send".equals(b.optString("op")) || "addChat".equals(b.optString("op"))))
+                    || ("/insta".equals(r) && (b.has("tab") || b.has("cleanFeed") || b.has("noAutoplay") || b.has("dataSaver")))
                     || ("/aihub".equals(r) && b.has("action"))
                     || ("/sniffer".equals(r) && b.has("action") && !"rescan".equals(b.optString("action")))
                     || ("/scripts".equals(r) && b.has("action") && !"list".equals(b.optString("action")))
@@ -376,7 +385,7 @@ public class BridgeServer {
             case "/ping": return ok().put("port", App.port).put("fixed_port", App.FIXED_PORT).put("mode", App.mode)
                     .put("a11y", AgentA11y.ready()).put("need_token", true)
                     .put("paired", App.bridgePaired).put("lowRam", App.lowRamDevice)
-                    .put("scope", App.agentScope).put("version", "4.7")
+                    .put("scope", App.agentScope).put("version", App.VERSION)
                     .put("pairing_window_open", App.pairingOpen() || App.bridgePaired)
                     .put("hint", "GET /pair once while unlocked to save permanent tokens; afterwards fixed port " + App.port + " works automatically even when UI is closed.");
             case "/pair": {
@@ -617,6 +626,10 @@ public class BridgeServer {
                         Pane cp2 = App.pane(b.optString("pane", "top"));
                         if (cp2.wv != null) cp2.wv.getSettings().setUserAgentString(u);
                     });
+                }
+                if (b.has("netlog")) {
+                    App.netlogOn = b.getBoolean("netlog");
+                    if (App.netlogOn) synchronized (App.reqs) { App.reqs.clear(); }
                 }
                 if (b.has("bridge")) {
                     App.bridgeEnabled = b.getBoolean("bridge");
@@ -1206,12 +1219,22 @@ public class BridgeServer {
                 return ok().put("count", ProTools.recipes.size()).put("recipes", ProTools.listRecipesJson());
             }
             case "/xhr": {
+                if (b.has("enable")) {
+                    App.netCapOn = b.optBoolean("enable", false);
+                    Store.saveSettings();
+                    Pane p = App.pane(b.optString("pane", "top"));
+                    if (p != null && p.wv != null) {
+                        final WebView pw = p.wv;
+                        final boolean on = App.netCapOn;
+                        App.main.post(() -> pw.evaluateJavascript("window.__twNetCapOn=" + (on ? "true" : "false") + ";", null));
+                    }
+                }
                 if ("clear".equals(b.optString("action", "")) || "1".equals(q.get("clear"))) {
                     synchronized (App.xhrCaptures) { App.xhrCaptures.clear(); }
-                    return ok().put("cleared", true);
+                    return ok().put("cleared", true).put("enabled", App.netCapOn);
                 }
                 JSONArray xa = ProTools.listXhrCapturesJson();
-                return ok().put("count", xa.length()).put("captures", xa);
+                return ok().put("enabled", App.netCapOn).put("count", xa.length()).put("captures", xa);
             }
             case "/context": {
                 Pane p = App.pane(b.optString("pane", q.getOrDefault("pane", "top")));
@@ -1303,7 +1326,12 @@ public class BridgeServer {
             }
             case "/ai": {
                 String act = b.optString("action", b.has("prompt") ? "ask" : "read");
-                Pane p = App.pane(b.optString("pane", "bottom"));
+                // Was hard-coded to "bottom", which in split mode is the exchange
+                // pane (about:blank) → "ai prompt box not found" for every caller
+                // that did not pass a pane. Default: whichever pane has focus.
+                String pn = b.optString("pane", q.getOrDefault("pane", ""));
+                if (pn.isEmpty()) pn = "browser".equals(App.mode) ? "top" : App.focus;
+                Pane p = App.pane(pn);
                 if ("broadcast".equals(act)) {
                     String pr = b.optString("prompt", "");
                     if (pr.isEmpty()) return err("prompt required");
@@ -1320,7 +1348,18 @@ public class BridgeServer {
                 if (pr.isEmpty()) return err("prompt required");
                 if (p.wv == null) App.ensureAgentWebView(p);
                 JSONObject askRes = evalBody(p, "return window.TW&&TW.unifiedAiAsk?TW.unifiedAiAsk(" + JSONObject.quote(pr) + "," + b.optBoolean("submit", true) + "):null", 9000);
-                return ok().put("ask", askRes.opt("v"));
+                Object askVal = askRes.opt("v");
+                JSONObject out = ok().put("ask", askVal == null ? JSONObject.NULL : askVal).put("pane", p.name);
+                if (askVal instanceof JSONObject && !((JSONObject) askVal).optBoolean("ok", true)) return out;
+                // /ai used to be fire-and-forget: the caller got {"ok":true} and no
+                // text, so a CLI had to guess. Poll for the reply unless the caller
+                // explicitly asked not to wait.
+                long waitMs = Math.max(0, Math.min(120000, b.optLong("wait", 30000)));
+                if (waitMs > 0) {
+                    String reply = awaitAiReply(p, pr, waitMs);
+                    if (reply != null && !reply.isEmpty()) out.put("reply", reply).put("via", "page-text");
+                }
+                return out;
             }
             case "/cli": {
                 String cli = ProTools.generateCliScript(App.port, App.bridgeToken, App.evalToken);
@@ -1366,7 +1405,285 @@ public class BridgeServer {
                         .put("recipesCount", ProTools.recipes.size()).put("xhrCount", App.xhrCaptures.size())
                         .put("snippetsCount", ProTools.snippets.size()).put("presetsCount", ProTools.splitPresets.size())
                         .put("tabs", tabsArr).put("config", cfg).put("soul", SoulEngine.toJson())
-                        .put("aihub", aiSummary).put("mediaCount", mArr.length()).put("detectedMedia", mArr);
+                        .put("aihub", aiSummary).put("mediaCount", mArr.length()).put("detectedMedia", mArr)
+                        .put("stealth", StealthEngine.toJson())
+                        .put("transfer", TransferEngine.configJson())
+                        .put("macrosCount", ProTools.macros.size())
+                        .put("sessionsCount", ProTools.sessions.size());
+            }
+            case "/stealth": {
+                if (b.length() > 0) {
+                    StealthEngine.fromJson(b);
+                    MainActivity a = App.activity;
+                    if (a != null) {
+                        App.main.post(() -> {
+                            a.injectActivePageNow();
+                            a.updateBar();
+                        });
+                    }
+                }
+                return ok().put("stealth", StealthEngine.toJson());
+            }
+            case "/transfer": {
+                if (b.has("config") && b.optJSONObject("config") != null) {
+                    TransferEngine.updateConfig(b.optJSONObject("config"));
+                }
+                String act = b.optString("action", q.getOrDefault("action", ""));
+                String tid = b.optString("id", q.getOrDefault("id", ""));
+                if ("pause".equals(act) && !tid.isEmpty()) {
+                    return ok().put("paused", TransferEngine.pause(tid)).put("tasks", TransferEngine.listJson());
+                } else if ("resume".equals(act) && !tid.isEmpty()) {
+                    return ok().put("resumed", TransferEngine.resume(App.ctx, tid)).put("tasks", TransferEngine.listJson());
+                } else if ("cancel".equals(act) && !tid.isEmpty()) {
+                    return ok().put("canceled", TransferEngine.cancel(tid)).put("tasks", TransferEngine.listJson());
+                } else if ("remove".equals(act) && !tid.isEmpty()) {
+                    return ok().put("removed", TransferEngine.remove(tid)).put("tasks", TransferEngine.listJson());
+                } else if (b.has("url") || "start".equals(act)) {
+                    String dlUrl = b.optString("url", q.getOrDefault("url", "")).trim();
+                    if (dlUrl.isEmpty()) return err("url required");
+                    TransferEngine.DownloadTask dt = TransferEngine.startDownload(
+                            App.ctx, dlUrl, b.optString("filename", ""),
+                            b.optString("referer", ""), b.optString("cookie", ""),
+                            b.optString("ua", ""), b.optString("mime", ""),
+                            b.optInt("threads", 0));
+                    return ok().put("task", dt.toJson()).put("config", TransferEngine.configJson());
+                }
+                JSONArray txArr = TransferEngine.listJson();
+                return ok().put("config", TransferEngine.configJson()).put("count", txArr.length()).put("tasks", txArr);
+            }
+            case "/upload": {
+                String act = b.optString("action", q.getOrDefault("action", ""));
+                if ("clear".equals(act)) {
+                    TransferEngine.clearStaged();
+                    return ok().put("cleared", true).put("staged", TransferEngine.listStagedJson());
+                }
+                String targetUrl = b.optString("targetUrl", "");
+                if (!targetUrl.isEmpty()) {
+                    String fname = b.optString("file", b.optString("name", ""));
+                    java.io.File targetFile = null;
+                    if (!fname.isEmpty()) {
+                        java.io.File cand = new java.io.File(ProTools.workspaceDir(App.ctx), TransferEngine.sanitizeName(fname));
+                        if (cand.exists() && cand.isFile()) targetFile = cand;
+                        if (targetFile == null) {
+                            java.io.File dlCand = new java.io.File(TransferEngine.resolveDownloadDir(App.ctx), fname);
+                            if (dlCand.exists() && dlCand.isFile()) targetFile = dlCand;
+                        }
+                    }
+                    if (targetFile == null && (b.has("base64") || b.has("text"))) {
+                        byte[] raw = b.has("base64")
+                                ? Base64.decode(b.optString("base64", ""), Base64.DEFAULT)
+                                : b.optString("text", "").getBytes("UTF-8");
+                        TransferEngine.StagedFile sf = TransferEngine.stageUploadBytes(
+                                App.ctx, fname.isEmpty() ? "upload.bin" : fname, raw,
+                                b.optString("mime", "application/octet-stream"),
+                                b.optBoolean("stripExif", TransferEngine.stripExif));
+                        targetFile = new java.io.File(sf.path);
+                    }
+                    if (targetFile == null || !targetFile.exists()) return err("file not found — pass workspace file name or base64/text");
+                    JSONObject upRes = TransferEngine.uploadMultipart(
+                            targetUrl, b.optString("fieldName", "file"), targetFile,
+                            b.optString("mime", "application/octet-stream"),
+                            b.optString("ua", ""), b.optString("cookie", ""),
+                            b.optBoolean("stripExif", TransferEngine.stripExif));
+                    return upRes;
+                }
+                if (b.has("base64") || b.has("text")) {
+                    String fname = b.optString("name", "staged_" + System.currentTimeMillis() + ".bin");
+                    byte[] raw = b.has("base64")
+                            ? Base64.decode(b.optString("base64", ""), Base64.DEFAULT)
+                            : b.optString("text", "").getBytes("UTF-8");
+                    TransferEngine.StagedFile sf = TransferEngine.stageUploadBytes(
+                            App.ctx, fname, raw, b.optString("mime", "application/octet-stream"),
+                            b.optBoolean("stripExif", TransferEngine.stripExif));
+                    return ok().put("stagedFile", sf.toJson()).put("staged", TransferEngine.listStagedJson());
+                }
+                JSONArray stArr = TransferEngine.listStagedJson();
+                return ok().put("count", stArr.length()).put("staged", stArr).put("stripExif", TransferEngine.stripExif);
+            }
+            case "/popup": {
+                Pane pp = App.popupPane;
+                String op = b.optString("op", q.getOrDefault("op", "status"));
+                if ("close".equals(op)) {
+                    if (pp != null && pp.wv != null) {
+                        final WebView pw = pp.wv;
+                        pp.wv = null;
+                        pp.lastUrl = "";
+                        App.main.post(() -> { try { pw.destroy(); } catch (Exception ignored) { } });
+                    }
+                    return ok().put("closed", true);
+                }
+                if (pp == null || pp.wv == null) {
+                    return ok().put("open", false).put("url", "").put("hint", "No OAuth/window.open popup WebView is active right now");
+                }
+                if ("eval".equals(op)) {
+                    String js = b.optString("js", "return location.href");
+                    String bad = unsafeJs(js);
+                    if (bad != null) return err("eval rejected: " + bad);
+                    return evalBody(pp, js, b.optLong("timeout", 10000), true);
+                }
+                if ("click".equals(op) || "tap".equals(op)) {
+                    if (b.has("selector")) return evalBody(pp, "return TW.click(" + JSONObject.quote(b.optString("selector", "")) + ")", 8000);
+                    return evalBody(pp, "var h=TW.find(" + JSONObject.quote(b.optString("text", "")) + ",1);return h&&h[0]?TW.click(h[0].sel):false", 8000);
+                }
+                if ("type".equals(op)) {
+                    String sel = b.optString("selector", "");
+                    String txt = b.optString("text", "");
+                    return evalBody(pp, "return TW.type(" + JSONObject.quote(sel) + "," + JSONObject.quote(txt) + ")", 8000);
+                }
+                JSONObject st = evalBody(pp, "return {url:location.href,title:document.title,ready:document.readyState,elements:(window.TW&&TW.elements?TW.elements(40):[])}", 8000);
+                return ok().put("open", true).put("url", pp.lastUrl).put("page", st.opt("v"));
+            }
+            case "/a11y": case "/a11y/action": {
+                if (!AgentA11y.ready()) return err("Accessibility service inactive — enable TV Agent Touch Bridge in Settings");
+                String queryStr = b.optString("query", b.optString("text", ""));
+                if (queryStr.isEmpty()) return err("query or text required");
+                String by = b.optString("by", "text");
+                String act = b.optString("action", "click");
+                String arg = b.optString("input", b.optString("value", ""));
+                boolean done = AgentA11y.instance.nodeAction(queryStr, by, act, arg);
+                return ok().put("performed", done).put("query", queryStr).put("by", by).put("action", act);
+            }
+            case "/macro": {
+                String act = b.optString("action", q.getOrDefault("action", "list"));
+                if ("upsert".equals(act) || "add".equals(act)) {
+                    String nm = b.optString("name", "Macro");
+                    Object stRaw = b.opt("steps");
+                    String stJson = stRaw instanceof JSONArray ? stRaw.toString() : b.optString("stepsJson", "[]");
+                    ProTools.Macro mc = ProTools.upsertMacro(b.optString("id", ""), nm, stJson);
+                    return ok().put("id", mc.id).put("name", mc.name).put("macros", ProTools.listMacrosJson());
+                }
+                if ("delete".equals(act)) {
+                    return ok().put("deleted", ProTools.deleteMacro(b.optString("id", "")));
+                }
+                if ("run".equals(act)) {
+                    String tid = b.optString("id", b.optString("name", q.getOrDefault("name", "")));
+                    ProTools.Macro mc = ProTools.findMacro(tid);
+                    if (mc == null) return err("macro not found");
+                    JSONArray steps = new JSONArray(mc.stepsJson);
+                    JSONArray resArr = new JSONArray();
+                    Pane p = App.pane(b.optString("pane", "top"));
+                    if (p.wv == null) App.ensureAgentWebView(p);
+                    int lim = Math.min(40, steps.length());
+                    for (int i = 0; i < lim; i++) {
+                        JSONObject st = steps.optJSONObject(i);
+                        if (st == null) continue;
+                        String op = st.optString("op", "eval");
+                        if ("sleep".equals(op)) {
+                            long ms = Math.min(10000L, st.optLong("ms", 400L));
+                            Thread.sleep(ms);
+                            resArr.put(ok().put("op", "sleep").put("ms", ms));
+                        } else if ("goto".equals(op)) {
+                            final String u = st.optString("url", "");
+                            if (!u.isEmpty() && p.wv != null) {
+                                final WebView pw = p.wv;
+                                App.main.post(() -> pw.loadUrl(u));
+                            }
+                            resArr.put(ok().put("op", "goto").put("url", u));
+                        } else if ("tap".equals(op) || "type".equals(op) || "find".equals(op)) {
+                            resArr.put(execPane("/" + op, new HashMap<>(), st));
+                        } else if ("eval".equals(op)) {
+                            String js = st.optString("js", "return true");
+                            if (unsafeJs(js) != null) resArr.put(err("unsafe js"));
+                            else resArr.put(evalBody(p, js, 8000, true));
+                        }
+                    }
+                    mc.lastRun = System.currentTimeMillis();
+                    ProTools.saveMacros();
+                    return ok().put("name", mc.name).put("results", resArr);
+                }
+                JSONArray ma = ProTools.listMacrosJson();
+                return ok().put("count", ma.length()).put("macros", ma);
+            }
+            case "/session": {
+                String act = b.optString("action", q.getOrDefault("action", "list"));
+                Pane p = App.pane(b.optString("pane", "top"));
+                if ("save".equals(act)) {
+                    if (p.wv == null) App.ensureAgentWebView(p);
+                    String url = b.optString("url", p.lastUrl == null ? "" : p.lastUrl);
+                    String nm = b.optString("name", "Session " + System.currentTimeMillis());
+                    String ck = CookieManager.getInstance().getCookie(url);
+                    String lsJson = "{}";
+                    JSONObject lsRes = evalBody(p, "try{var d={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);d[k]=localStorage.getItem(k);}return JSON.stringify(d);}catch(e){return '{}';}", 5000);
+                    if (lsRes.opt("v") != null) lsJson = String.valueOf(lsRes.opt("v"));
+                    ProTools.SessionEntry se = ProTools.saveSession(nm, url, ck == null ? "" : ck, lsJson);
+                    return ok().put("id", se.id).put("name", se.name).put("sessions", ProTools.listSessionsJson());
+                }
+                if ("restore".equals(act)) {
+                    ProTools.SessionEntry se = ProTools.findSession(b.optString("id", b.optString("name", "")));
+                    if (se == null) return err("session not found");
+                    if (p.wv == null) App.ensureAgentWebView(p);
+                    final WebView pw = p.wv;
+                    final CountDownLatch l = new CountDownLatch(1);
+                    App.main.post(() -> {
+                        try {
+                            if (se.cookies != null && !se.cookies.isEmpty() && se.url != null && !se.url.isEmpty()) {
+                                CookieManager cm = CookieManager.getInstance();
+                                for (String part : se.cookies.split(";")) {
+                                    String tr = part.trim();
+                                    if (!tr.isEmpty()) cm.setCookie(se.url, tr);
+                                }
+                                cm.flush();
+                            }
+                            if (pw != null && se.url != null && !se.url.isEmpty()) pw.loadUrl(se.url);
+                        } catch (Exception ignored) { }
+                        l.countDown();
+                    });
+                    l.await(5, TimeUnit.SECONDS);
+                    return ok().put("restored", se.name).put("url", se.url);
+                }
+                if ("delete".equals(act)) {
+                    return ok().put("deleted", ProTools.deleteSession(b.optString("id", b.optString("name", ""))));
+                }
+                JSONArray sa = ProTools.listSessionsJson();
+                return ok().put("count", sa.length()).put("sessions", sa);
+            }
+            case "/tg": {
+                JSONObject req = new JSONObject(b.toString());
+                if (!req.has("op") && q.containsKey("op")) req.put("op", q.get("op"));
+                if (!req.has("chatId") && q.containsKey("chatId")) req.put("chatId", q.get("chatId"));
+                if (!req.has("text") && q.containsKey("text")) req.put("text", q.get("text"));
+                JSONObject res = TelegramHub.actionJson(App.ctx, req);
+                MainActivity a = App.activity;
+                if (a != null && "telegram".equals(App.mode)) App.main.post(a::renderTelegramScreen);
+                return res;
+            }
+            case "/insta": {
+                MainActivity a = App.activity;
+                boolean changed = false;
+                if (b.has("tab")) {
+                    String t = b.optString("tab", "feed");
+                    if ("feed".equals(t) || "explore".equals(t) || "reels".equals(t) || "dm".equals(t) || "saved".equals(t)) {
+                        App.instaActiveTab = t;
+                        changed = true;
+                    }
+                }
+                if (b.has("cleanFeed")) { App.instaCleanFeed = b.optBoolean("cleanFeed", true); changed = true; }
+                if (b.has("noAutoplay")) { App.instaNoAutoplay = b.optBoolean("noAutoplay", true); changed = true; }
+                if (b.has("dataSaver")) { App.instaDataSaver = b.optBoolean("dataSaver", true); changed = true; }
+                if (changed) Store.saveSettings();
+                if (b.optBoolean("open", false) && a != null) {
+                    App.main.post(() -> a.setMode("instagram"));
+                } else if (changed && a != null && "instagram".equals(App.mode)) {
+                    App.main.post(() -> {
+                        a.renderInstagramScreen();
+                        a.injectActivePageNow();
+                    });
+                }
+                return ok().put("mode", App.mode).put("tab", App.instaActiveTab)
+                        .put("cleanFeed", App.instaCleanFeed).put("noAutoplay", App.instaNoAutoplay)
+                        .put("dataSaver", App.instaDataSaver)
+                        .put("url", App.instaPane != null ? App.instaPane.lastUrl : "");
+            }
+            case "/mcp_config": case "/mcp/config": {
+                JSONObject mcpServer = new JSONObject()
+                        .put("type", "http")
+                        .put("url", "http://127.0.0.1:" + App.port + "/mcp")
+                        .put("headers", new JSONObject()
+                                .put("X-TV-Token", App.bridgeToken)
+                                .put("X-TV-Eval-Token", App.evalToken));
+                JSONObject mcpCfg = new JSONObject().put("mcpServers", new JSONObject().put("tv-agent", mcpServer));
+                return ok().put("port", App.port).put("mcp_config", mcpCfg)
+                        .put("cli_cmd", "python3 tvagent-cli.py state");
             }
         }
         return execPane(r, q, b);
@@ -1382,11 +1699,15 @@ public class BridgeServer {
         WebView rawWeb = p.wv;
         if (rawWeb == null) rawWeb = App.ensureAgentWebView(p);
         if (r.equals("/state")) {
+            JSONObject topObj = evalBody(App.pane("top"), "return {url:location.href,title:document.title,ready:document.readyState}", 8000).optJSONObject("v");
+            String topUrl = topObj != null ? topObj.optString("url", "") : (App.pane("top") != null ? App.pane("top").lastUrl : "");
+            boolean chal = StealthEngine.isChallengeUrl(topUrl);
             JSONObject o = ok().put("a11y", AgentA11y.ready()).put("port", App.port).put("mode", App.mode)
                 .put("headless", App.activity == null).put("paired", App.bridgePaired)
                 .put("split", App.split).put("layout", App.single ? "single" : "split").put("focus", App.focus)
+                .put("challengeDetected", chal).put("popupOpen", App.popupPane != null && App.popupPane.wv != null)
                 .put("bottomSleeping", App.bottom != null && App.bottom.sleeping);
-            o.put("top", evalBody(App.pane("top"), "return {url:location.href,title:document.title,ready:document.readyState}", 8000).opt("v"));
+            o.put("top", topObj);
             if ("split".equals(App.mode) && !App.single && App.bottom != null && !App.bottom.sleeping)
                 o.put("bottom", evalBody(App.bottom, "return {url:location.href,title:document.title,ready:document.readyState}", 8000).opt("v"));
             return o;
@@ -1831,6 +2152,11 @@ public class BridgeServer {
                     String dlUrl = b.optString("url", "");
                     String dlTitle = b.optString("title", "TV Agent Download");
                     String ext = b.optString("format", "bin").toLowerCase();
+                    if (TransferEngine.preferTurbo && !b.optBoolean("legacy", false)) {
+                        String fn = dlTitle.replaceAll("[^a-zA-Z0-9._-]", "_") + "." + ext;
+                        TransferEngine.DownloadTask t = TransferEngine.startDownload(App.ctx, dlUrl, fn, "", "", "", "", TransferEngine.defaultThreads);
+                        return ok().put("turbo", true).put("task", t.toJson()).put("queued", dlUrl);
+                    }
                     android.app.DownloadManager.Request req = new android.app.DownloadManager.Request(android.net.Uri.parse(dlUrl));
                     req.setTitle(dlTitle);
                     req.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
@@ -1856,7 +2182,7 @@ public class BridgeServer {
                     }
                     c.close();
                 } catch (Exception e) { return err("download list failed: " + e); }
-                return ok().put("downloads", arr).put("count", arr.length());
+                return ok().put("downloads", arr).put("turboTasks", TransferEngine.listJson()).put("count", arr.length());
             }
             case "/readmode": {
                 boolean on = b.optBoolean("on", true);
@@ -1949,11 +2275,21 @@ public class BridgeServer {
                 // What the page can see about itself — needed to debug "site thinks I am X".
                 JSONObject m = pageMetrics(p);
                 final AtomicReference<String> ck = new AtomicReference<>();
+                // WebSettings is only usable on the thread that created the WebView.
+                // Reading the UA from the bridge pool thread threw RuntimeException
+                // ("A WebView method was called on thread 'pool-…'") and broke /fingerprint.
+                final AtomicReference<String> ua = new AtomicReference<>("");
                 final CountDownLatch l = new CountDownLatch(1);
-                App.main.post(() -> { ck.set(CookieManager.getInstance().getCookie(p.lastUrl == null ? "" : p.lastUrl)); l.countDown(); });
+                App.main.post(() -> {
+                    try {
+                        ck.set(CookieManager.getInstance().getCookie(p.lastUrl == null ? "" : p.lastUrl));
+                        ua.set(w.getSettings().getUserAgentString());
+                    } catch (Exception ignored) { }
+                    l.countDown();
+                });
                 l.await(5, TimeUnit.SECONDS);
                 return ok().put("pane", p.name)
-                        .put("ua", w.getSettings().getUserAgentString())
+                        .put("ua", ua.get())
                         .put("jsEnabled", true)
                         .put("dpr", m.optDouble("dpr", 1))
                         .put("innerWidth", m.optInt("iw", 0)).put("innerHeight", m.optInt("ih", 0))
@@ -2002,6 +2338,68 @@ public class BridgeServer {
         JSONArray a = new JSONArray();
         for (String[] l : Translate.LANGS) a.put(new JSONObject().put("code", l[0]).put("label", l[1]));
         return a;
+    }
+
+
+    /** Lines of AI-site chrome that are never part of a reply. */
+    private static final String[] AI_CHROME = {
+            "2nd Opinion", "Duck.ai works best", "Get App", "Learn More",
+            "Jump to latest response", "All chats are private", "AI can make mistakes.",
+            "DuckDuckGo anonymizes", "Voice Chat", "New Chat", "Chat Suggestions",
+            "Create & Edit Images", "How Duck.ai Works"
+    };
+
+    /**
+     * Pulls the model's answer out of the page text.
+     * TW.unifiedAiRead() knows a few site layouts and returns null on others even
+     * though the answer is on screen, so the text itself is the reliable source.
+     */
+    private static String extractAiAnswer(String text, String prompt) {
+        if (text == null || text.isEmpty()) return "";
+        String t = text;
+        int m = t.lastIndexOf("Duck.ai said");
+        if (m >= 0) t = t.substring(m + "Duck.ai said".length());
+        StringBuilder sb = new StringBuilder();
+        for (String raw : t.split("\n")) {
+            String ln = raw.trim();
+            if (ln.isEmpty()) continue;
+            boolean skip = false;
+            for (String c : AI_CHROME) if (ln.contains(c)) { skip = true; break; }
+            if (skip) continue;
+            if (prompt != null && ln.equals(prompt.trim())) continue;
+            // a short "GPT-6 Luna" style model label sits right under the marker
+            if (sb.length() == 0 && ln.length() < 24 && ln.startsWith("GPT")) continue;
+            sb.append(ln).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    /** Polls for an AI reply until it appears or the budget runs out (ARMv7 tail-slice). */
+    private static String awaitAiReply(Pane p, String prompt, long waitMs) {
+        long end = System.currentTimeMillis() + waitMs;
+        String last = "";
+        while (System.currentTimeMillis() < end) {
+            if (StealthEngine.isChallengeUrl(p.lastUrl)) break;
+            try { Thread.sleep(1600); } catch (InterruptedException e) { break; }
+            JSONObject rd = evalBody(p, "return window.TW&&TW.unifiedAiRead?TW.unifiedAiRead():null", 5500);
+            Object v = rd.opt("v");
+            if (v instanceof JSONObject) {
+                String txt = ((JSONObject) v).optString("latest", ((JSONObject) v).optString("text", ""));
+                if (!txt.isEmpty()) return txt;
+            } else if (v instanceof String && !((String) v).isEmpty()) {
+                return (String) v;
+            }
+            JSONObject body = evalBody(p, "return (document.body&&document.body.innerText.slice(-8000))||''", 5500);
+            String txt = extractAiAnswer(String.valueOf(body.opt("v")), prompt);
+            if (!txt.isEmpty() && !txt.equals(last)) {
+                last = txt;
+                try { Thread.sleep(1100); } catch (InterruptedException e) { break; }
+                JSONObject body2 = evalBody(p, "return (document.body&&document.body.innerText.slice(-8000))||''", 5500);
+                String t2 = extractAiAnswer(String.valueOf(body2.opt("v")), prompt);
+                return t2.isEmpty() ? txt : t2;
+            }
+        }
+        return last;
     }
 
     /** Runs JS (function body, use `return`) in the pane; supports Promises. */
@@ -2302,13 +2700,23 @@ public class BridgeServer {
         api.put("GET|POST /presets", "Split-screen pair presets: {action:'list'|'add'|'delete'|'apply', id?, name?, topUrl?, bottomUrl?}");
         api.put("GET|POST /ai", "Unified AI chat adapter: {action:'ask'|'read'|'broadcast', prompt?, pane?, submit?}");
         api.put("GET /cli", "returns ready-to-run zero-dependency Python3 tvagent CLI bound to port 28765");
+        api.put("GET|POST /stealth", "read or update Anti-Bot Stealth Engine settings (cleanMobileUa, hideWebdriver, hideTw, earlyInject, stripXrw, challengeSafe, humanJitter, humanSwipe)");
+        api.put("GET|POST /transfer", "Turbo Multi-Thread Range Downloader: POST {url,filename?,threads?} or {action:'pause'|'resume'|'cancel'|'remove', id} or {config}");
+        api.put("GET|POST /upload", "list/stage upload files or multipart upload POST {targetUrl, file|base64|text, fieldName?, stripExif?}");
+        api.put("GET|POST /popup", "inspect or control OAuth/window.open popup WebView {op:'status'|'eval'|'click'|'type'|'close'}");
+        api.put("POST /a11y", "semantic AccessibilityNodeInfo action {query, by?:'text'|'desc'|'viewId', action?:'click'|'longclick'|'type'|'focus', input?}");
+        api.put("GET|POST /macro", "manage & run multi-step browser/agent Macros {action:'list'|'upsert'|'delete'|'run', id?, name?, steps?}");
+        api.put("GET|POST /session", "encrypted Session Vault {action:'list'|'save'|'restore'|'delete', id?, name?, url?}");
+        api.put("GET|POST /tg", "Native Telegram Hub (Bot API + TDLib probe) {op:'status'|'verify'|'sync'|'send'|'addChat'|'config', chatId?, text?, botToken?}");
+        api.put("GET|POST /insta", "Instagram Lite app-shell control {open?:bool, tab?:'feed'|'explore'|'reels'|'dm'|'saved', cleanFeed?, noAutoplay?, dataSaver?}");
+        api.put("GET /mcp_config", "returns copy-ready MCP JSON server config & CLI command");
         api.put("GET|POST /backup", "GET exports full settings+Soul+AIHub+bookmarks JSON; POST {action:'import',data} restores");
         api.put("GET|POST /sniffer", "list detected page streams; POST {action:'rescan'|'clear'|'download', url?, index?, title?, format?}");
-        api.put("GET /snapshot", "single-call snapshot of tabs, config, Soul, AI Hub, Notes, RSS, Recipes, XHR, Presets & Monitor counts");
+        api.put("GET /snapshot", "single-call snapshot of tabs, config, Soul, AI Hub, Stealth, Transfer, Macros, Sessions, Notes & RSS counts");
         api.put("GET|POST /config", "{split?:0.15-0.85, layout?:'single'|'split', swap?:true, sleepBottom?:bool, autoFreezeSec?:0-3600, focus?:'top'|'bottom', topUrl?, bottomUrl?, desktop?:bool, desktopWidth?:800-2560, blockTrackers?, blockImages?, turboMode?:bool, liteMode?:bool, headlessLite?:bool, privacyGuard?:bool, webDebug?, mode?, language?, engine?, homepage?, textZoom?, themeMode?:'auto'|'dark'|'light', maxKeepAlive?:2-12, cleanUrls?:bool, thirdPartyCookies?:bool, darkPage?:bool, whitelistAdd?, whitelistRemove?, bridge?}");
         JSONObject o = ok();
         o.put("name", "TV Agent Bridge");
-        o.put("version", "4.8");
+        o.put("version", App.VERSION);
         o.put("a11y", AgentA11y.ready());
         o.put("auth", new JSONObject()
             .put("scheme", "X-TV-Token header or ?t= query")
