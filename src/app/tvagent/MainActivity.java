@@ -4985,7 +4985,7 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Session restored: " + ss.name, Toast.LENGTH_SHORT).show();
     }
 
-    private void renderTelegramScreen() {
+    void renderTelegramScreen() {
         telegramBox.removeAllViews();
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -5164,7 +5164,7 @@ public class MainActivity extends Activity {
         addSafely(telegramBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private void renderInstagramScreen() {
+    void renderInstagramScreen() {
         instaBox.removeAllViews();
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
