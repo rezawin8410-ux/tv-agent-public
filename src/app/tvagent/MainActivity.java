@@ -270,7 +270,7 @@ public class MainActivity extends Activity {
         activeModesBanner = new LinearLayout(this);
         activeModesBanner.setOrientation(LinearLayout.HORIZONTAL);
         activeModesBanner.setGravity(Gravity.CENTER_VERTICAL);
-        Theme.pad(activeModesBanner, Theme.dp(this, 10), Theme.dp(this, 2), Theme.dp(this, 10), Theme.dp(4));
+        Theme.pad(activeModesBanner, Theme.dp(this, 10), Theme.dp(this, 2), Theme.dp(this, 10), Theme.dp(this, 4));
         addSafely(activeModesScroll, activeModesBanner);
         addSafely(root, activeModesScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
