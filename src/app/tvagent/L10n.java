@@ -384,5 +384,14 @@ public class L10n {
         k("hidden_chats", "چت‌های مخفی (با رمز PIN)", "Hidden Chats (PIN Lock)");
         k("bookmarks_msgs", "پیام‌های برگزیده", "Bookmarked Messages");
         k("auto_reply", "پاسخ‌گوی خودکار کلمات کلیدی", "Auto-Reply Rules");
+
+        // v5.1: 1-Tap Turn-Off Bar, Instagram Quality & Data-Saver Engine
+        k("turn_off", "خاموش", "Turn Off");
+        k("ig_quality_preset", "کیفیت نمایش و مصرف داده اینستاگرام", "Instagram Media Quality & Data Preset");
+        k("ig_video_quality", "کیفیت ویدیو / ریلز", "Video / Reels Quality");
+        k("ig_photo_quality", "کیفیت نمایش عکس‌ها", "Photo Display Quality");
+        k("ig_video_preload", "پیش‌بارگذاری ویدیو", "Video Preload");
+        k("ig_thumb_first", "نمایش سریع تامبنیل + لود تنبل", "Fast Thumb-First + Lazy Load");
+        k("ig_pause_offscreen", "توقف خودکار ویدیوهای خارج از صفحه", "Pause Offscreen Videos");
     }
 }

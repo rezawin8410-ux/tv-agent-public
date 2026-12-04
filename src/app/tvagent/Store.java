@@ -113,6 +113,8 @@ public class Store {
             final boolean nc = App.netCapOn, icf = App.instaCleanFeed, ina = App.instaNoAutoplay, ids = App.instaDataSaver;
             final boolean igm = App.instaGhostMode, iss = App.instaStoryNoSeen, idm = App.instaDmNoSeen, iht = App.instaHideTyping;
             final boolean ifs = App.instaFullscreen, ich = App.instaCopyHelper, ihd = App.instaHdDp, idv = App.instaDevOptions, isc = App.instaShellCache;
+            final String imq = App.instaMediaQuality, ivq = App.instaVideoQuality, ipq = App.instaPhotoQuality, ivp = App.instaVideoPreload;
+            final boolean itf = App.instaThumbFirst, ipo = App.instaPauseOffscreen;
             final int afs = App.autoFreezeSec;
             IO_EXEC.execute(() -> {
                 try {
@@ -146,6 +148,12 @@ public class Store {
                         .putBoolean("instaHdDp", ihd)
                         .putBoolean("instaDevOptions", idv)
                         .putBoolean("instaShellCache", isc)
+                        .putString("instaMediaQuality", imq)
+                        .putString("instaVideoQuality", ivq)
+                        .putString("instaPhotoQuality", ipq)
+                        .putString("instaVideoPreload", ivp)
+                        .putBoolean("instaThumbFirst", itf)
+                        .putBoolean("instaPauseOffscreen", ipo)
                         .putInt("autoFreezeSec", afs)
                         .putString("customCss", cCss)
                         .putString("customJs", cJs)
@@ -190,6 +198,12 @@ public class Store {
             App.instaHdDp = App.prefs.getBoolean("instaHdDp", true);
             App.instaDevOptions = App.prefs.getBoolean("instaDevOptions", false);
             App.instaShellCache = App.prefs.getBoolean("instaShellCache", true);
+            App.instaMediaQuality = App.prefs.getString("instaMediaQuality", "auto");
+            App.instaVideoQuality = App.prefs.getString("instaVideoQuality", App.lowRamDevice ? "480p" : "720p");
+            App.instaPhotoQuality = App.prefs.getString("instaPhotoQuality", App.lowRamDevice ? "low" : "medium");
+            App.instaVideoPreload = App.prefs.getString("instaVideoPreload", "metadata");
+            App.instaThumbFirst = App.prefs.getBoolean("instaThumbFirst", true);
+            App.instaPauseOffscreen = App.prefs.getBoolean("instaPauseOffscreen", true);
             App.autoFreezeSec = App.prefs.getInt("autoFreezeSec", App.lowRamDevice ? 120 : 180);
             App.customCss = App.prefs.getString("customCss", "");
             App.customJs = App.prefs.getString("customJs", "");

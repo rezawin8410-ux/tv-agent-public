@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Global app state shared between the Activity, the HTTP bridge, Native AI Hub and the JS bridge. */
 public class App extends Application {
     /** Advertised by /ping and /help. Keep in sync with android:versionName. */
-    public static final String VERSION = "5.0";
+    public static final String VERSION = "5.1";
     public static volatile Context ctx;
     public static volatile MainActivity activity;
     public static volatile Handler main;
@@ -60,7 +60,69 @@ public class App extends Application {
     public static volatile boolean instaHdDp = true;
     public static volatile boolean instaDevOptions = false;
     public static volatile boolean instaShellCache = true;
+    public static volatile String instaMediaQuality = "auto";      // auto | ultra_low | low | medium | high
+    public static volatile String instaVideoQuality = "480p";      // 240p | 480p | 720p | 1080p
+    public static volatile String instaPhotoQuality = "medium";    // low | medium | original
+    public static volatile String instaVideoPreload = "metadata";  // none | metadata | auto
+    public static volatile boolean instaThumbFirst = true;
+    public static volatile boolean instaPauseOffscreen = true;
     public static volatile String instaActiveTab = "feed";
+
+    public static void applyInstaQualityPreset(String preset) {
+        if (preset == null) return;
+        instaMediaQuality = preset;
+        if ("ultra_low".equals(preset)) {
+            instaVideoQuality = "240p";
+            instaPhotoQuality = "low";
+            instaVideoPreload = "none";
+            instaThumbFirst = true;
+            instaNoAutoplay = true;
+            instaDataSaver = true;
+        } else if ("low".equals(preset)) {
+            instaVideoQuality = "480p";
+            instaPhotoQuality = "low";
+            instaVideoPreload = "metadata";
+            instaThumbFirst = true;
+            instaNoAutoplay = true;
+            instaDataSaver = true;
+        } else if ("medium".equals(preset)) {
+            instaVideoQuality = "720p";
+            instaPhotoQuality = "medium";
+            instaVideoPreload = "metadata";
+            instaThumbFirst = false;
+            instaDataSaver = false;
+        } else if ("high".equals(preset)) {
+            instaVideoQuality = "1080p";
+            instaPhotoQuality = "original";
+            instaVideoPreload = "auto";
+            instaThumbFirst = false;
+            instaNoAutoplay = false;
+            instaDataSaver = false;
+        } else {
+            instaMediaQuality = "auto";
+            if (lowRamDevice || liteMode) {
+                instaVideoQuality = "480p";
+                instaPhotoQuality = "low";
+                instaVideoPreload = "none";
+                instaThumbFirst = true;
+                instaNoAutoplay = true;
+                instaDataSaver = true;
+            } else {
+                instaVideoQuality = "720p";
+                instaPhotoQuality = "medium";
+                instaVideoPreload = "metadata";
+                instaThumbFirst = false;
+                instaNoAutoplay = true;
+                instaDataSaver = true;
+            }
+        }
+    }
+
+    public static int instaTargetImageMaxWidth() {
+        if ("low".equals(instaPhotoQuality)) return 360;
+        if ("medium".equals(instaPhotoQuality)) return 720;
+        return 2160;
+    }
     public static final java.util.ArrayList<Tab> tabs = new java.util.ArrayList<>();
     public static final ArrayDeque<Tab> closedTabs = new ArrayDeque<>();
     public static volatile int activeTab = -1;

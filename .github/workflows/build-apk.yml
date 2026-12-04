@@ -106,7 +106,7 @@ jobs:
             gh release delete-asset "$TAG" "$(basename "$APK")" --repo "$GITHUB_REPOSITORY" --yes || true
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "TV Agent $VER (build $CODE)" \
-              --notes "بیلد خودکار از GitHub Actions. نسخه v5.0 Pro ARMv7: قابلیت‌های اینستادر (حالت روح، دانلودر ۱ضربه‌ای، پروفایل HD و کپی کپشن)، ویژگی‌های تلگراف (تب‌بندی، چنداکانت، حالت روح، فوروارد بدون نقل‌قول، چت مخفی و پاسخ‌گوی خودکار)، باز شدن تمام‌صفحه تلگرام و اینستاگرام با کش ماندگار پوسته و آپدیت تفاضلی (بدون لود مجدد)، و دکمه کوچک شخصی‌سازی بالای منو با تغییر سایز/شکل/نوع/رنگ، جابجایی نامحدود به نوار بالا و پایین و کشیدن با فشار طولانی." || true
+              --notes "بیلد خودکار از GitHub Actions. نسخه v5.1 Pro ARMv7: آیکن‌های رنگی و اختصاصی در تمام بخش‌ها، نوار خاموش‌کردن فوری حالت‌های فعال و رفع قفل حالت مطالعه، همگام‌سازی ۱به۱ طراحی وب و اپلیکیشن، و موتور انتخاب کیفیت ویدئو و عکس اینستاگرام برای لود فوق‌سریع و کم‌مصرف." || true
           fi
           gh release upload "$TAG" "$APK" out/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \

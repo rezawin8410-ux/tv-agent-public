@@ -216,7 +216,10 @@
         + 'img,video,canvas,iframe,[style*="background-image"]{filter:invert(1) hue-rotate(180deg) !important}';
       (document.head || document.documentElement).appendChild(s);
     }
-    if (!on && s) s.remove();
+    if (!on) {
+      if (s) s.remove();
+      try { if (document.documentElement.style.filter && document.documentElement.style.filter.indexOf('invert') >= 0) document.documentElement.style.filter = ''; } catch (e) {}
+    }
     return !!document.getElementById('__tw_dark');
   };
 
@@ -553,70 +556,57 @@
      same noise stripping. `off` restores the original DOM. */
   TW.readMode = function (on, fontSize) {
     var ID = '__tw_reader';
+    var ST_ID = '__tw_reader_style';
+    function restoreAll() {
+      var st = document.getElementById(ST_ID);
+      if (st && st.parentNode) st.parentNode.removeChild(st);
+      var w = document.getElementById(ID);
+      if (w && w.parentNode) w.parentNode.removeChild(w);
+      document.documentElement.removeAttribute('data-tw-exit');
+      try { TWNative.event('READER_OFF'); } catch (e) {}
+    }
     if (!on) {
       var old = document.getElementById(ID);
       if (old && old.__twRestore) old.__twRestore();
+      else restoreAll();
       return { on: false };
     }
     if (document.getElementById(ID)) return { on: true, already: true };
     var art = TW.readable(400000);
     if (!art || !art.text) return { on: false, error: 'no readable text found' };
-    var prevHTML = document.documentElement.innerHTML;
     var prevScroll = window.scrollY;
     var wrap = document.createElement('div');
     wrap.id = ID;
-    wrap.setAttribute('dir', document.documentElement.getAttribute('dir') || 'ltr');
+    wrap.setAttribute('dir', document.documentElement.getAttribute('dir') || 'auto');
     var fs = fontSize || 19;
-    var head = '<style id="__tw_reader_style">'
-      + 'html,body{background:#f7f5f2!important;margin:0!important;padding:0!important;'
-      + 'font-family:Georgia,"Times New Roman",serif!important;color:#1c1b19!important;'
-      + 'line-height:1.75!important;overflow:auto!important;'
-      + '#__tw_reader{max-width:44em!important;margin:0 auto!important;padding:32px 20px 80px!important;'
-      + 'font-size:' + fs + 'px!important;background:#f7f5f2!important;'
-      + 'box-shadow:none!important;position:static!important;inset:auto!important;'
-      + 'transform:none!important;z-index:auto!important;opacity:1!important;display:block!important;'
-      + 'color:#1c1b19!important;max-height:none!important;overflow:visible!important;'
-      + 'font-family:Georgia,"Times New Roman",serif!important;}'
-      + '#__tw_reader h1{font-size:1.9em;line-height:1.25;margin:.2em 0 .5em;font-weight:700;'
-      + 'background:none!important;color:#1c1b19!important;border:0!important;padding:0!important;'
-      + 'text-shadow:none!important;letter-spacing:normal!important;}'
-      + '#__tw_reader h2{font-size:1.4em;margin:1.6em 0 .5em;font-weight:700;background:none!important;'
-      + 'color:#1c1b19!important;border:0!important;padding:0!important;}'
-      + '#__tw_reader h3{font-size:1.15em;margin:1.4em 0 .4em;font-weight:700;background:none!important;color:#1c1b19!important;}'
-      + '#__tw_reader p,#__tw_reader li{background:none!important;color:#1c1b19!important;'
-      + 'font-size:1em!important;margin:0 0 1.05em!important;line-height:1.75!important;'
-      + 'text-shadow:none!important;letter-spacing:normal!important;opacity:1!important;}'
-      + '#__tw_reader blockquote{background:#eceae5!important;border-left:3px solid #b9b4a8!important;'
-      + 'padding:.6em 1em!important;margin:1.2em 0!important;color:#4a4844!important;}'
-      + '#__tw_reader pre{background:#eceae5!important;color:#1c1b19!important;padding:12px!important;'
-      + 'overflow-x:auto!important;border-radius:6px;}'
-      + '#__tw_reader a{color:#1a5fb4!important;background:none!important;}'
-      + '#__tw_reader .__tw_meta{font-size:.82em;color:#6b6862;margin-bottom:1.6em;'
-      + 'border-bottom:1px solid #d8d4cc;padding-bottom:.8em;font-family:system-ui,sans-serif;}'
-      + '#__tw_reader .__tw_exit{position:sticky;top:0;float:right;font-family:system-ui,sans-serif;'
-      + 'font-size:.75em;background:#1c1b19;color:#f7f5f2;border:0;border-radius:999px;'
-      + 'padding:6px 12px;cursor:pointer;margin:-8px -6px 10px 0;}'
-      + '</style>';
-    var html = '<div class="__tw_exit" id="__tw_exit_btn">&#10005; ' + (document.documentElement.getAttribute('data-tw-exit') || 'Exit') + '</div>';
+    var css = ''
+      + 'html,body{overflow:hidden!important;}'
+      + '#__tw_reader{position:fixed!important;inset:0!important;z-index:2147483644!important;'
+      + 'overflow-y:auto!important;background:#f7f5f2!important;color:#1c1b19!important;'
+      + 'padding:20px 18px 80px!important;font-size:' + fs + 'px!important;line-height:1.78!important;'
+      + 'font-family:Georgia,"Times New Roman",serif!important;box-sizing:border-box!important;display:block!important;}'
+      + '#__tw_reader .__tw_inner{max-width:42em!important;margin:0 auto!important;}'
+      + '#__tw_reader h1{font-size:1.75em;line-height:1.3;margin:.4em 0 .5em;font-weight:700;color:#1c1b19!important;}'
+      + '#__tw_reader pre{white-space:pre-wrap!important;font-family:inherit!important;border:0!important;padding:0!important;background:none!important;color:#1c1b19!important;font-size:1em!important;line-height:1.78!important;}'
+      + '#__tw_reader .__tw_meta{font-size:.8em;color:#6b6862!important;margin-bottom:1.2em;border-bottom:1px solid #d8d4cc;padding-bottom:.7em;font-family:system-ui,sans-serif!important;}'
+      + '#__tw_reader .__tw_exit{position:sticky;top:0;z-index:2;display:inline-flex;align-items:center;gap:6px;'
+      + 'font-family:system-ui,sans-serif;font-size:13px;font-weight:700;background:#1c1b19;color:#f7f5f2;'
+      + 'border:0;border-radius:999px;padding:8px 16px;cursor:pointer;margin-bottom:12px;box-shadow:0 4px 12px rgba(0,0,0,0.2);}';
+    var html = '<div class="__tw_inner"><button type="button" class="__tw_exit" id="__tw_exit_btn">&#10005; ' + (document.documentElement.getAttribute('data-tw-exit') || 'Exit Reader') + '</button>';
     html += '<h1>' + String(art.title || '').replace(/[&<>]/g, '') + '</h1>';
     if (art.byline) html += '<div class="__tw_meta">' + String(art.byline).replace(/[&<>]/g, '') + '</div>';
     html += '<div class="__tw_meta">' + String(art.url || location.href).slice(0, 160) + '</div>';
-    html += '<pre style="white-space:pre-wrap;font-family:inherit;border:0;padding:0;background:none">'
-         + String(art.text).replace(/[&<>]/g, '') + '</pre>';
+    html += '<pre>' + String(art.text).replace(/[&<>]/g, '') + '</pre></div>';
     wrap.innerHTML = html;
     document.documentElement.setAttribute('data-tw-exit', 'Exit');
-    document.body.appendChild(wrap);
     var style = document.createElement('style');
-    style.id = '__tw_reader_style';
-    style.textContent = head.replace(/id="__tw_reader_style"/g, '');
-    document.head.appendChild(style);
+    style.id = ST_ID;
+    style.textContent = css;
+    (document.head || document.documentElement).appendChild(style);
+    document.body.appendChild(wrap);
     wrap.__twRestore = function () {
-      var st = document.getElementById('__tw_reader_style');
-      if (st && st.parentNode) st.parentNode.removeChild(st);
-      var w = document.getElementById(ID);
-      if (w && w.parentNode) w.parentNode.removeChild(w);
-      document.documentElement.removeAttribute('data-tw-exit');
-      void prevHTML; void prevScroll;
+      restoreAll();
+      try { window.scrollTo(0, prevScroll || 0); } catch (e) {}
     };
     var exitBtn = document.getElementById('__tw_exit_btn');
     if (exitBtn) exitBtn.addEventListener('click', function () { if (wrap.__twRestore) wrap.__twRestore(); });
@@ -807,27 +797,28 @@
   /* Interactive DOM Element Picker overlay for selecting, hiding, inspecting, or turning an element into a Site Recipe. */
   TW.pickMode = function (on) {
     var BOX_ID = '__tw_picker_box', BANNER_ID = '__tw_picker_banner';
-    function cleanup() {
+    function cleanup(emitOff) {
       var bx = document.getElementById(BOX_ID); if (bx && bx.parentNode) bx.parentNode.removeChild(bx);
       var bn = document.getElementById(BANNER_ID); if (bn && bn.parentNode) bn.parentNode.removeChild(bn);
       if (window.__twPickMove) document.removeEventListener('pointermove', window.__twPickMove, true);
       if (window.__twPickTap) document.removeEventListener('click', window.__twPickTap, true);
       window.__twPickOn = false;
+      if (emitOff) { try { TWNative.event('PICKER_OFF'); } catch (e) {} }
     }
-    if (!on) { cleanup(); return { picking: false }; }
-    cleanup();
+    if (!on) { cleanup(false); return { picking: false }; }
+    cleanup(false);
     window.__twPickOn = true;
     var box = document.createElement('div');
     box.id = BOX_ID;
     box.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #0A84FF;background:rgba(10,132,255,0.14);border-radius:6px;z-index:2147483646;transition:all 80ms ease;display:none';
     var banner = document.createElement('div');
     banner.id = BANNER_ID;
-    banner.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0f172a;color:#fff;padding:7px 14px;border-radius:999px;font:600 12px system-ui,sans-serif;border:1px solid rgba(255,255,255,0.22);box-shadow:0 8px 24px rgba(0,0,0,0.4)';
-    banner.textContent = 'Element Picker ON — Tap any element to inspect / hide / make API';
+    banner.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0f172a;color:#fff;padding:7px 14px;border-radius:999px;font:600 12px system-ui,sans-serif;border:1px solid rgba(255,255,255,0.22);box-shadow:0 8px 24px rgba(0,0,0,0.4);display:flex;align-items:center;gap:8px;white-space:nowrap';
+    banner.innerHTML = '<span>Element Picker ON</span><span id="__tw_pick_x" style="background:#ef4444;color:#fff;padding:2px 8px;border-radius:999px;cursor:pointer">✕ Exit</span>';
     document.body.appendChild(box);
     document.body.appendChild(banner);
     function highlightEl(target) {
-      if (!target || target.id === BOX_ID || target.id === BANNER_ID) return;
+      if (!target || target.id === BOX_ID || target.id === BANNER_ID || target.id === '__tw_pick_x') return;
       var r = target.getBoundingClientRect();
       box.style.display = 'block';
       box.style.left = r.left + 'px';
@@ -843,12 +834,14 @@
     window.__twPickTap = function (ev) {
       if (!window.__twPickOn) return;
       var t = document.elementFromPoint(ev.clientX, ev.clientY);
-      if (!t || t.id === BANNER_ID) { cleanup(); return; }
+      if (!t || t.id === BANNER_ID || t.id === '__tw_pick_x' || (t.closest && t.closest('#' + BANNER_ID))) {
+        ev.preventDefault(); ev.stopPropagation(); cleanup(true); return;
+      }
       ev.preventDefault();
       ev.stopPropagation();
       ev.stopImmediatePropagation();
       var info = TW.contextAt(ev.clientX, ev.clientY);
-      cleanup();
+      cleanup(true);
       try { TWNative.event('PICKED ' + JSON.stringify(info)); } catch (e) {}
     };
     document.addEventListener('pointermove', window.__twPickMove, true);

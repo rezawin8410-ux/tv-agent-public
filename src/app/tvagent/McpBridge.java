@@ -294,7 +294,7 @@ public class McpBridge {
                         .put("category", prop("string", "all|unread|personal|channels|groups|bots|favorites|hidden"))
                         .put("ghostMode", prop("boolean", "anonymous ghost mode"))
                         .put("preferredMode", prop("string", "bot|tdlib|web")), null));
-        a.put(tool("tv_insta", "Control Instander Pro / Instagram Lite mode (fullscreen, ghostMode, storyNoSeen, dmNoSeen, hideTyping, cleanFeed, noAutoplay, dataSaver, copyHelper, hdDp, shellCache).",
+        a.put(tool("tv_insta", "Control Instander Pro / Instagram Lite mode (fullscreen, ghostMode, storyNoSeen, dmNoSeen, hideTyping, cleanFeed, noAutoplay, dataSaver, mediaQuality, videoQuality, photoQuality, videoPreload, thumbFirst, pauseOffscreen, copyHelper, hdDp, shellCache).",
                 new JSONObject().put("open", prop("boolean", "switch UI to instagram mode"))
                         .put("tab", prop("string", "feed|explore|reels|dm|saved"))
                         .put("ghostMode", prop("boolean", "master ghost mode"))
@@ -302,6 +302,12 @@ public class McpBridge {
                         .put("cleanFeed", prop("boolean", "hide sponsored/suggested cards"))
                         .put("noAutoplay", prop("boolean", "pause auto-playing video/reels"))
                         .put("dataSaver", prop("boolean", "enable lighter data loading"))
+                        .put("mediaQuality", prop("string", "auto|ultra_low|low|medium|high"))
+                        .put("videoQuality", prop("string", "240p|480p|720p|1080p"))
+                        .put("photoQuality", prop("string", "low|medium|original"))
+                        .put("videoPreload", prop("string", "none|metadata|auto"))
+                        .put("thumbFirst", prop("boolean", "load thumbnail before video playback"))
+                        .put("pauseOffscreen", prop("boolean", "pause offscreen videos to save RAM"))
                         .put("shellCache", prop("boolean", "persist web shell cache on disk")), null));
         a.put(tool("tv_cache", "Inspect, delta-sync changed bundles only, or clear Persistent Web Shell Cache for Instagram & Telegram.",
                 new JSONObject().put("op", prop("string", "status|deltaSync|clear|config"))
@@ -451,7 +457,7 @@ public class McpBridge {
                 caps.put("tools", new JSONObject().put("listChanged", false));
                 JSONObject info = new JSONObject();
                 info.put("name", "tv-agent");
-                info.put("version", "5.0");
+                info.put("version", "5.1");
                 JSONObject r = new JSONObject();
                 r.put("protocolVersion", PROTOCOL_VERSION);
                 r.put("capabilities", caps);

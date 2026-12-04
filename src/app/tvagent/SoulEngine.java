@@ -467,6 +467,8 @@ public class SoulEngine {
         if (darkPage && darkContrast != 100) {
             sb.append("document.documentElement.style.filter='invert(1) hue-rotate(180deg) contrast(")
               .append(darkContrast).append("%)';");
+        } else if (!darkPage) {
+            sb.append("if(document.documentElement.style.filter&&document.documentElement.style.filter.indexOf('invert')>=0)document.documentElement.style.filter='';");
         }
         sb.append("}catch(e){}})();");
         return sb.toString();

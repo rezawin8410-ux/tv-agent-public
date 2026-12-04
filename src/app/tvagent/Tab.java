@@ -8,7 +8,7 @@ public class Tab {
     public int id;
     public String url = "";
     public String title = "";
-    public boolean incognito, desktop, dark;
+    public boolean incognito, desktop, dark, reader;
     public boolean pinned;
     public String aiServiceName = "";
     public int blockedCount = 0;

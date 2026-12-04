@@ -90,7 +90,10 @@ public class MainActivity extends Activity {
     private android.speech.tts.TextToSpeech ttsEngine;
     public volatile boolean ttsActive = false;
     public volatile boolean autoScrollActive = false;
+    public volatile boolean elementPickerActive = false;
     public volatile boolean challengeDetected = false;
+    private LinearLayout activeModesBanner;
+    private android.widget.HorizontalScrollView activeModesScroll;
     private String draggingMenuKey = "";
     private String draggingBarKey = "";
     private String draggingBarSource = "";
@@ -260,6 +263,17 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(this, 40));
         islandLp.setMargins(Theme.dp(this, 10), Theme.dp(this, 6), Theme.dp(this, 10), Theme.dp(this, 4));
         addSafely(root, islandBar, islandLp);
+
+        activeModesScroll = new android.widget.HorizontalScrollView(this);
+        activeModesScroll.setHorizontalScrollBarEnabled(false);
+        activeModesScroll.setVisibility(View.GONE);
+        activeModesBanner = new LinearLayout(this);
+        activeModesBanner.setOrientation(LinearLayout.HORIZONTAL);
+        activeModesBanner.setGravity(Gravity.CENTER_VERTICAL);
+        Theme.pad(activeModesBanner, Theme.dp(this, 10), Theme.dp(this, 2), Theme.dp(this, 10), Theme.dp(4));
+        addSafely(activeModesScroll, activeModesBanner);
+        addSafely(root, activeModesScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -436,6 +450,7 @@ public class MainActivity extends Activity {
     private void syncFullscreenBars(boolean tg, boolean ig) {
         boolean hideChrome = (tg && TelegramHub.tgFullscreen) || (ig && App.instaFullscreen);
         if (islandBar != null) islandBar.setVisibility(hideChrome ? View.GONE : View.VISIBLE);
+        if (activeModesScroll != null && hideChrome) activeModesScroll.setVisibility(View.GONE);
         if (bar != null) bar.setVisibility(hideChrome ? View.GONE : View.VISIBLE);
         if (floatingOrb != null) floatingOrb.setVisibility(hideChrome ? View.GONE : View.VISIBLE);
         try {
@@ -570,6 +585,62 @@ public class MainActivity extends Activity {
                     f == App.top ? Theme.ACCENT : Theme.MUTED, Theme.SURFACE2);
             lockIcon.setColorFilter(f.lastUrl != null && f.lastUrl.startsWith("https://") ? Theme.SUCCESS : Theme.MUTED);
         }
+        updateActiveModesBanner();
+    }
+
+    private void addActiveTurnOffChip(String label, int tintColor, Runnable turnOffAct) {
+        if (activeModesBanner == null) return;
+        String text = label + " · " + L10n.tr("turn_off") + " ✕";
+        TextView chip = Theme.chip(this, text, tintColor,
+                (tintColor & 0x00FFFFFF) | 0x22000000, v -> { if (turnOffAct != null) turnOffAct.run(); });
+        addSafely(activeModesBanner, chip);
+    }
+
+    public void updateActiveModesBanner() {
+        if (activeModesBanner == null || activeModesScroll == null) return;
+        boolean hideChrome = ("telegram".equals(App.mode) && TelegramHub.tgFullscreen)
+                || ("instagram".equals(App.mode) && App.instaFullscreen);
+        if (hideChrome) {
+            activeModesScroll.setVisibility(View.GONE);
+            return;
+        }
+        activeModesBanner.removeAllViews();
+        final Tab t = "browser".equals(App.mode) ? App.activeTab() : null;
+        if (t != null && t.reader) {
+            addActiveTurnOffChip("📖 " + L10n.tr("read_mode"), 0xFFFB7185, this::toggleReadMode);
+        }
+        if (t != null && t.dark) {
+            addActiveTurnOffChip("☾ " + L10n.tr("dark_page"), 0xFF818CF8, () -> {
+                t.dark = false;
+                Store.saveTabs();
+                if (t.wv != null) {
+                    t.wv.evaluateJavascript("if(window.TW&&TW.setDark)TW.setDark(false);", null);
+                    String sjs = SoulEngine.buildStylingJs(false);
+                    if (!sjs.isEmpty()) t.wv.evaluateJavascript(sjs, null);
+                }
+                updateActiveModesBanner();
+            });
+        }
+        if (t != null && t.desktop) {
+            addActiveTurnOffChip("🖥 " + L10n.tr("desktop_site"), 0xFF38BDF8, () -> {
+                t.desktop = false;
+                applyTabDesktop(t);
+                updateActiveModesBanner();
+            });
+        }
+        if (elementPickerActive) {
+            addActiveTurnOffChip("⌖ " + L10n.tr("element_picker"), 0xFFF59E0B, this::startElementPicker);
+        }
+        if (autoScrollActive) {
+            addActiveTurnOffChip("↕ " + L10n.tr("auto_scroll"), 0xFF60A5FA, () -> toggleAutoScroll(2));
+        }
+        if (ttsActive) {
+            addActiveTurnOffChip("🔊 " + L10n.tr("read_aloud"), 0xFFC084FC, () -> {
+                ttsStopNow();
+                updateActiveModesBanner();
+            });
+        }
+        activeModesScroll.setVisibility(activeModesBanner.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 
     public void toggleBridge() {
@@ -736,6 +807,17 @@ public class MainActivity extends Activity {
             }
             if (json.equals("SELECTION_CLEAR")) {
                 App.main.post(MainActivity.this::hideSelectionBar);
+                return;
+            }
+            if (json.equals("READER_OFF")) {
+                Tab act = App.activeTab();
+                if (act != null) { act.reader = false; Store.saveTabs(); }
+                App.main.post(MainActivity.this::updateActiveModesBanner);
+                return;
+            }
+            if (json.equals("PICKER_OFF")) {
+                elementPickerActive = false;
+                App.main.post(MainActivity.this::updateActiveModesBanner);
                 return;
             }
             if (json.startsWith("MEDIA ")) {
@@ -1616,6 +1698,8 @@ public class MainActivity extends Activity {
     private void tabFinished(Tab t, WebView w, String url) {
         synchronized (App.detectedMedia) { App.detectedMedia.clear(); }
         t.url = url;
+        t.reader = false;
+        elementPickerActive = false;
         String title = w.getTitle();
         t.title = title == null || title.isEmpty() ? url : title;
         t.lastUsed = System.currentTimeMillis();
@@ -1743,10 +1827,47 @@ public class MainActivity extends Activity {
     private static final class Item {
         final int icon; final String title; final String sub; final Runnable act;
         String key = "settings";
+        boolean hasToggle = false;
+        boolean toggleOn = false;
         Item(int icon, String title, String sub, Runnable act) {
             this.icon = icon; this.title = title; this.sub = sub; this.act = act;
         }
         Item withKey(String k) { this.key = k; return this; }
+        Item withToggle(boolean on) { this.hasToggle = true; this.toggleOn = on; return this; }
+    }
+
+    private static int colorForKey(String key) {
+        if (key == null) return 0xFF0A84FF;
+        if ("soulCustomizer".equals(key)) return 0xFF38BDF8;
+        if ("stealthEngine".equals(key)) return 0xFF10B981;
+        if ("telegramNative".equals(key) || "telegram".equals(key)) return 0xFF2AABEE;
+        if ("instagramLite".equals(key) || "instagram".equals(key)) return 0xFFE1306C;
+        if ("macrosVault".equals(key)) return 0xFFEC4899;
+        if ("elementPicker".equals(key)) return 0xFFF59E0B;
+        if ("recipes".equals(key)) return 0xFFA855F7;
+        if ("xhrCapture".equals(key)) return 0xFF06B6D4;
+        if ("splitPresets".equals(key) || "split".equals(key)) return 0xFF6366F1;
+        if ("aiAsk".equals(key) || "aihub".equals(key)) return 0xFF0A84FF;
+        if ("superHub".equals(key)) return 0xFF14B8A6;
+        if ("mediaSniffer".equals(key) || "media".equals(key)) return 0xFFF97316;
+        if ("bookmarks".equals(key) || "bookmark".equals(key)) return 0xFFFACC15;
+        if ("history".equals(key)) return 0xFF64748B;
+        if ("downloads".equals(key)) return 0xFF22C55E;
+        if ("readerMode".equals(key) || "reader".equals(key)) return 0xFFFB7185;
+        if ("darkPage".equals(key)) return 0xFF818CF8;
+        if ("desktopSite".equals(key)) return 0xFF3B82F6;
+        if ("customCssJs".equals(key)) return 0xFFEC4899;
+        if ("siteShield".equals(key)) return 0xFF34D399;
+        if ("elementBlocker".equals(key)) return 0xFFEF4444;
+        if ("cleanCopy".equals(key)) return 0xFF2DD4BF;
+        if ("userscripts".equals(key)) return 0xFFEAB308;
+        if ("tts".equals(key)) return 0xFFC084FC;
+        if ("autoScroll".equals(key)) return 0xFF60A5FA;
+        if ("perf".equals(key)) return 0xFFF43F5E;
+        if ("translate".equals(key)) return 0xFF38BDF8;
+        if ("tabs".equals(key)) return 0xFF8B5CF6;
+        if ("agentConnect".equals(key)) return 0xFF30D158;
+        return 0xFF0A84FF;
     }
 
     private void addTiles(LinearLayout body, java.util.ArrayList<Item> items) {
@@ -1760,6 +1881,7 @@ public class MainActivity extends Activity {
         float titleSp = "xs".equals(itemSize) ? 12f : ("sm".equals(itemSize) ? 13f : ("lg".equals(itemSize) ? 15f : ("xl".equals(itemSize) ? 16.5f : 14f)));
         int iconBox = "xs".equals(itemSize) ? dp(26) : ("sm".equals(itemSize) ? dp(30) : ("lg".equals(itemSize) ? dp(38) : ("xl".equals(itemSize) ? dp(42) : dp(34))));
         int fillBg = Theme.SURFACE2;
+        boolean useDefaultPalette = "#0A84FF".equalsIgnoreCase(SoulEngine.menuAccentColor);
 
         if ("card".equals(displayType) || "icon_label".equals(displayType) || "icon_only".equals(displayType)) {
             int cols = "icon_only".equals(displayType) ? Math.max(3, SoulEngine.menuColumns) : Math.max(2, SoulEngine.menuColumns);
@@ -1773,21 +1895,26 @@ public class MainActivity extends Activity {
                     if (idx < items.size()) {
                         final Item it = items.get(idx);
                         boolean isDrag = it.key != null && it.key.equals(draggingMenuKey);
+                        int itemColor = useDefaultPalette ? colorForKey(it.key) : accentColor;
                         LinearLayout card = new LinearLayout(this);
                         card.setOrientation(LinearLayout.VERTICAL);
                         card.setGravity(Gravity.CENTER);
                         card.setClickable(true);
                         card.setFocusable(true);
                         Theme.pad(card, dp(6), padV, dp(6), padV);
-                        card.setBackground(Theme.pressable(Theme.card(isDrag ? accentColor : fillBg,
-                                isDrag ? Theme.TEXT : Theme.BORDER_SUBTLE, shapeRadius, this)));
+                        card.setBackground(Theme.pressable(Theme.card(isDrag ? itemColor : (it.hasToggle && it.toggleOn ? ((itemColor & 0x00FFFFFF) | 0x1A000000) : fillBg),
+                                isDrag ? Theme.TEXT : (it.hasToggle && it.toggleOn ? itemColor : Theme.BORDER_SUBTLE), shapeRadius, this)));
                         Theme.springTouch(card);
 
+                        LinearLayout icWrap = new LinearLayout(this);
+                        icWrap.setGravity(Gravity.CENTER);
+                        icWrap.setBackground(Theme.fill(((isDrag ? Color.WHITE : itemColor) & 0x00FFFFFF) | 0x24000000, Math.max(8f, shapeRadius * 0.65f), this));
                         ImageView ic = new ImageView(this);
                         ic.setImageResource(it.icon);
-                        ic.setColorFilter(isDrag ? Color.WHITE : accentColor);
+                        ic.setColorFilter(isDrag ? Color.WHITE : itemColor);
                         ic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                        addSafely(card, ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+                        icWrap.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+                        addSafely(card, icWrap, new LinearLayout.LayoutParams(dp(32), dp(32)));
 
                         if (!"icon_only".equals(displayType)) {
                             TextView tv = Theme.text(this, it.title, isDrag ? Color.WHITE : Theme.TEXT, Math.max(10f, titleSp - 2.5f));
@@ -1832,26 +1959,27 @@ public class MainActivity extends Activity {
 
         for (final Item it : items) {
             boolean isDrag = it.key != null && it.key.equals(draggingMenuKey);
+            int itemColor = useDefaultPalette ? colorForKey(it.key) : accentColor;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setClickable(true);
             row.setFocusable(true);
             Theme.pad(row, dp(12), padV, dp(10), padV);
-            row.setBackground(Theme.pressable(Theme.card(isDrag ? accentColor : fillBg,
-                    isDrag ? Theme.TEXT : Theme.BORDER_SUBTLE, shapeRadius, this)));
+            row.setBackground(Theme.pressable(Theme.card(isDrag ? itemColor : (it.hasToggle && it.toggleOn ? ((itemColor & 0x00FFFFFF) | 0x16000000) : fillBg),
+                    isDrag ? Theme.TEXT : (it.hasToggle && it.toggleOn ? itemColor : Theme.BORDER_SUBTLE), shapeRadius, this)));
             Theme.springTouch(row);
 
             if (!"label_only".equals(displayType)) {
                 LinearLayout icBox = new LinearLayout(this);
                 icBox.setGravity(Gravity.CENTER);
-                icBox.setBackground(Theme.fill(((isDrag ? Color.WHITE : accentColor) & 0x00FFFFFF) | 0x22000000,
-                        Math.max(4f, shapeRadius * 0.7f), this));
+                icBox.setBackground(Theme.fill(((isDrag ? Color.WHITE : itemColor) & 0x00FFFFFF) | 0x26000000,
+                        Math.max(6f, shapeRadius * 0.7f), this));
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(iconBox, iconBox);
                 blp.rightMargin = dp(12);
                 ImageView ic = new ImageView(this);
                 ic.setImageResource(it.icon);
-                ic.setColorFilter(isDrag ? Color.WHITE : accentColor);
+                ic.setColorFilter(isDrag ? Color.WHITE : itemColor);
                 ic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                 icBox.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
                 row.addView(icBox, blp);
@@ -1871,6 +1999,14 @@ public class MainActivity extends Activity {
                 col.addView(t2);
             }
             row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (it.hasToggle) {
+                TextView pill = Theme.chip(this,
+                        L10n.tr(it.toggleOn ? "state_on" : "state_off"),
+                        it.toggleOn ? Theme.SUCCESS : Theme.MUTED,
+                        it.toggleOn ? ((Theme.SUCCESS & 0x00FFFFFF) | 0x24000000) : Theme.SURFACE);
+                row.addView(pill);
+            }
 
             ImageView gear = new ImageView(this);
             gear.setImageResource(R.drawable.ic_sliders);
@@ -2105,33 +2241,33 @@ public class MainActivity extends Activity {
 
     private void soulAddMenuRow(java.util.ArrayList<Item> items, String key, Tab t) {
         if ("soulCustomizer".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
+            items.add(new Item(R.drawable.ic_palette, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
         } else if ("stealthEngine".equals(key)) {
-            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealthEngine"));
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealthEngine").withToggle(StealthEngine.hideWebdriver));
         } else if ("telegramNative".equals(key)) {
-            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"),
+            items.add(new Item(R.drawable.ic_telegram, L10n.tr("tg_native"),
                     (TelegramHub.ghostMode ? "👻 Ghost · " : "") + (TelegramHub.tgFullscreen ? "⛶ Fullscreen · " : "") + TelegramHub.preferredMode.toUpperCase(java.util.Locale.US),
-                    () -> setMode("telegram")).withKey("telegramNative"));
+                    () -> setMode("telegram")).withKey("telegramNative").withToggle("telegram".equals(App.mode)));
         } else if ("instagramLite".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"),
-                    (App.instaGhostMode ? "👻 Instander Ghost · " : "") + (App.instaFullscreen ? "⛶ Fullscreen" : L10n.tr("ig_sub")),
-                    () -> setMode("instagram")).withKey("instagramLite"));
+            items.add(new Item(R.drawable.ic_instagram, L10n.tr("ig_lite"),
+                    (App.instaGhostMode ? "👻 Ghost · " : "") + App.instaVideoQuality + " · " + (App.instaFullscreen ? "⛶ Fullscreen" : L10n.tr("ig_sub")),
+                    () -> setMode("instagram")).withKey("instagramLite").withToggle("instagram".equals(App.mode)));
         } else if ("macrosVault".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("macros_vault"), ProTools.macros.size() + " macros · " + ProTools.sessions.size() + " sessions", () -> macrosVaultDialog("macros")).withKey("macrosVault"));
+            items.add(new Item(R.drawable.ic_plug, L10n.tr("macros_vault"), ProTools.macros.size() + " macros · " + ProTools.sessions.size() + " sessions", () -> macrosVaultDialog("macros")).withKey("macrosVault"));
         } else if ("elementPicker".equals(key)) {
-            items.add(new Item(R.drawable.ic_search, L10n.tr("element_picker"), L10n.tr("pick_hint"), this::startElementPicker).withKey("elementPicker"));
+            items.add(new Item(R.drawable.ic_target, L10n.tr("element_picker"), elementPickerActive ? L10n.tr("turn_off") : L10n.tr("pick_hint"), this::startElementPicker).withKey("elementPicker").withToggle(elementPickerActive));
         } else if ("recipes".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("site_recipes"), ProTools.recipes.size() + " APIs", () -> recipesAndCliDialog("recipes")).withKey("recipes"));
+            items.add(new Item(R.drawable.ic_database, L10n.tr("site_recipes"), ProTools.recipes.size() + " APIs", () -> recipesAndCliDialog("recipes")).withKey("recipes"));
         } else if ("xhrCapture".equals(key)) {
-            items.add(new Item(R.drawable.ic_link, L10n.tr("xhr_capture"), (App.netCapOn ? "ON · " : "OFF · ") + App.xhrCaptures.size() + " reqs", () -> recipesAndCliDialog("xhr")).withKey("xhrCapture"));
+            items.add(new Item(R.drawable.ic_network, L10n.tr("xhr_capture"), (App.netCapOn ? "ON · " : "OFF · ") + App.xhrCaptures.size() + " reqs", () -> recipesAndCliDialog("xhr")).withKey("xhrCapture").withToggle(App.netCapOn));
         } else if ("splitPresets".equals(key)) {
-            items.add(new Item(R.drawable.ic_layout, L10n.tr("split_presets"), ProTools.splitPresets.size() + " pairs", () -> splitPresetsAndAiDialog("presets")).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_split, L10n.tr("split_presets"), ProTools.splitPresets.size() + " pairs", () -> splitPresetsAndAiDialog("presets")).withKey("splitPresets"));
         } else if ("aiAsk".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ask_ai"), L10n.tr("prompt_snippets"), () -> splitPresetsAndAiDialog("ai")).withKey("aiAsk"));
+            items.add(new Item(R.drawable.ic_sparkles, L10n.tr("ask_ai"), L10n.tr("prompt_snippets"), () -> splitPresetsAndAiDialog("ai")).withKey("aiAsk"));
         } else if ("superHub".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("super_hub"), L10n.tr("super_hub_sub"), () -> superAppTabDialog("notes")).withKey("superHub"));
+            items.add(new Item(R.drawable.ic_layers, L10n.tr("super_hub"), L10n.tr("super_hub_sub"), () -> superAppTabDialog("notes")).withKey("superHub"));
         } else if ("mediaSniffer".equals(key)) {
-            items.add(new Item(R.drawable.ic_download, L10n.tr("media_sniffer"), App.detectedMedia.size() + " · " + L10n.tr("media_sniffer_sub"), this::mediaSnifferDialog).withKey("mediaSniffer"));
+            items.add(new Item(R.drawable.ic_film, L10n.tr("media_sniffer"), App.detectedMedia.size() + " · " + L10n.tr("media_sniffer_sub"), this::mediaSnifferDialog).withKey("mediaSniffer"));
         } else if ("bookmarks".equals(key)) {
             items.add(new Item(R.drawable.ic_star, L10n.tr("bookmarks"), null, this::bookmarksDialog).withKey("bookmarks"));
         } else if ("history".equals(key)) {
@@ -2139,27 +2275,30 @@ public class MainActivity extends Activity {
         } else if ("downloads".equals(key)) {
             items.add(new Item(R.drawable.ic_download, L10n.tr("downloads"), TransferEngine.defaultThreads + "x Turbo · EXIF " + (TransferEngine.stripExif ? "ON" : "OFF"), this::downloadsDialog).withKey("downloads"));
         } else if ("readerMode".equals(key)) {
-            items.add(new Item(R.drawable.ic_book, L10n.tr("read_mode"), L10n.tr("read_mode_sub"), this::toggleReadMode).withKey("readerMode"));
+            boolean rOn = t != null && t.reader;
+            items.add(new Item(R.drawable.ic_book, L10n.tr("read_mode"), rOn ? L10n.tr("turn_off") : L10n.tr("read_mode_sub"), this::toggleReadMode).withKey("readerMode").withToggle(rOn));
         } else if ("darkPage".equals(key)) {
-            items.add(new Item(R.drawable.ic_moon, L10n.tr("dark_page"), t != null && t.dark ? L10n.tr("state_on") : L10n.tr("state_off"),
-                    () -> { if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) { t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); String sjs = SoulEngine.buildStylingJs(t.dark); if (!sjs.isEmpty()) t.wv.evaluateJavascript(sjs, null); } } }).withKey("darkPage"));
+            boolean dOn = t != null && t.dark;
+            items.add(new Item(R.drawable.ic_moon, L10n.tr("dark_page"), dOn ? L10n.tr("state_on") : L10n.tr("state_off"),
+                    () -> { if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) { t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); String sjs = SoulEngine.buildStylingJs(t.dark); if (!sjs.isEmpty()) t.wv.evaluateJavascript(sjs, null); } updateActiveModesBanner(); } }).withKey("darkPage").withToggle(dOn));
         } else if ("desktopSite".equals(key)) {
-            items.add(new Item(R.drawable.ic_desktop, L10n.tr("desktop_site"), t != null && t.desktop ? L10n.tr("state_on") : L10n.tr("state_off"),
-                    () -> { if (t != null) { t.desktop = !t.desktop; if (t.wv != null) { t.wv.getSettings().setUserAgentString(buildUa(baseUa, t.desktop)); t.wv.reload(); } Store.saveTabs(); } }).withKey("desktopSite"));
+            boolean deskOn = t != null && t.desktop;
+            items.add(new Item(R.drawable.ic_desktop, L10n.tr("desktop_site"), deskOn ? L10n.tr("state_on") : L10n.tr("state_off"),
+                    () -> { if (t != null) { t.desktop = !t.desktop; if (t.wv != null) { t.wv.getSettings().setUserAgentString(buildUa(baseUa, t.desktop)); t.wv.reload(); } Store.saveTabs(); updateActiveModesBanner(); } }).withKey("desktopSite").withToggle(deskOn));
         } else if ("customCssJs".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog).withKey("customCssJs"));
+            items.add(new Item(R.drawable.ic_code, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog).withKey("customCssJs"));
         } else if ("siteShield".equals(key)) {
             items.add(new Item(R.drawable.ic_shield, L10n.tr("site_info"), App.blockedTotal + " " + L10n.tr("blocked_count"), this::siteInfoDialog).withKey("siteShield"));
         } else if ("elementBlocker".equals(key)) {
-            items.add(new Item(R.drawable.ic_shield, L10n.tr("element_blocker"), SoulEngine.blockedSelectors.size() + " rules", this::elementBlockerDialog).withKey("elementBlocker"));
+            items.add(new Item(R.drawable.ic_eyeoff, L10n.tr("element_blocker"), SoulEngine.blockedSelectors.size() + " rules", this::elementBlockerDialog).withKey("elementBlocker"));
         } else if ("cleanCopy".equals(key)) {
             items.add(new Item(R.drawable.ic_copy, L10n.tr("clean_copy_url"), null, this::copyUrl).withKey("cleanCopy"));
         } else if ("userscripts".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("userscripts"), App.userScripts.size() + " scripts", this::userscriptsDialog).withKey("userscripts"));
+            items.add(new Item(R.drawable.ic_code, L10n.tr("userscripts"), App.userScripts.size() + " scripts", this::userscriptsDialog).withKey("userscripts"));
         } else if ("tts".equals(key)) {
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("read_aloud"), ttsActive ? L10n.tr("state_on") : L10n.tr("read_aloud_sub"), this::toggleTtsReadAloud).withKey("tts"));
+            items.add(new Item(R.drawable.ic_tts, L10n.tr("read_aloud"), ttsActive ? L10n.tr("turn_off") : L10n.tr("read_aloud_sub"), this::toggleTtsReadAloud).withKey("tts").withToggle(ttsActive));
         } else if ("perf".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("perf_diag"), App.lastPageLoadMs + "ms", this::perfDiagnosticsDialog).withKey("perf"));
+            items.add(new Item(R.drawable.ic_speed, L10n.tr("perf_diag"), App.lastPageLoadMs + "ms", this::perfDiagnosticsDialog).withKey("perf"));
         }
     }
 
@@ -2170,64 +2309,64 @@ public class MainActivity extends Activity {
             for (String key : SoulEngine.menuOrder) {
                 if (!SoulEngine.hiddenMenuItems.contains(key)) soulAddMenuRow(items, key, t);
             }
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
+            items.add(new Item(R.drawable.ic_sparkles, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
             items.add(new Item(R.drawable.ic_plus, L10n.tr("add_custom_ai"), null, this::addCustomAiDialog).withKey("aiAsk"));
             items.add(new Item(R.drawable.ic_plus, L10n.tr("new_tab"), null, () -> { setMode("browser"); newTab("", false); }).withKey("tabs"));
             items.add(new Item(R.drawable.ic_eyeoff, L10n.tr("new_incognito"), L10n.tr("incognito_note"), () -> { setMode("browser"); newTab("", true); }).withKey("stealthEngine"));
             items.add(new Item(R.drawable.ic_tabs, L10n.tr("tabs"), String.valueOf(App.tabs.size()), this::tabSwitcher).withKey("tabs"));
             items.add(new Item(R.drawable.ic_search, L10n.tr("find_page"), null, this::findDialog).withKey("readerMode"));
-            items.add(new Item(R.drawable.ic_pin, L10n.tr("auto_scroll"), autoScrollActive ? L10n.tr("state_on") : L10n.tr("state_off"), () -> toggleAutoScroll(2)).withKey("tts"));
-            items.add(new Item(R.drawable.ic_download, L10n.tr("save_pdf"), null, this::savePageAsPdf).withKey("downloads"));
-            items.add(new Item(R.drawable.ic_download, L10n.tr("save_offline"), null, this::saveOfflineArchive).withKey("downloads"));
-            items.add(new Item(R.drawable.ic_layout, L10n.tr("pip_mode"), null, this::enterPipMode).withKey("mediaSniffer"));
+            items.add(new Item(R.drawable.ic_autoscroll, L10n.tr("auto_scroll"), autoScrollActive ? L10n.tr("turn_off") : L10n.tr("state_off"), () -> toggleAutoScroll(2)).withKey("autoScroll").withToggle(autoScrollActive));
+            items.add(new Item(R.drawable.ic_pdf, L10n.tr("save_pdf"), null, this::savePageAsPdf).withKey("downloads"));
+            items.add(new Item(R.drawable.ic_datasaver, L10n.tr("save_offline"), null, this::saveOfflineArchive).withKey("downloads"));
+            items.add(new Item(R.drawable.ic_window, L10n.tr("pip_mode"), null, this::enterPipMode).withKey("mediaSniffer"));
             items.add(new Item(R.drawable.ic_bookmark, t != null && isBookmarked(t.url) ? L10n.tr("unbookmark_page") : L10n.tr("bookmark_page"), null, this::bookmarkCurrent).withKey("bookmarks"));
             items.add(new Item(R.drawable.ic_share, L10n.tr("share"), null, this::sharePage).withKey("siteShield"));
             items.add(new Item(R.drawable.ic_textsize, L10n.tr("text_size"), App.textZoom + "%", this::textSizeDialog).withKey("readerMode"));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("translate_page"), Translate.label(App.translateLang), this::translateDialog).withKey("translate"));
+            items.add(new Item(R.drawable.ic_translate, L10n.tr("translate_page"), Translate.label(App.translateLang), this::translateDialog).withKey("translate"));
             items.add(new Item(R.drawable.ic_globe, L10n.tr("default_browser"), L10n.tr("default_browser_sub"), this::openDefaultBrowserSettings).withKey("settings"));
             items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog).withKey("settings"));
-            items.add(new Item(R.drawable.ic_layout, L10n.tr("to_split"), null, () -> setMode("split")).withKey("splitPresets"));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealthEngine"));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port + (App.bridgePaired ? " ✓" : ""), this::agentConnectDialog).withKey("agentConnect"));
+            items.add(new Item(R.drawable.ic_split, L10n.tr("to_split"), null, () -> setMode("split")).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_plug, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealthEngine").withToggle(AgentA11y.ready()));
+            items.add(new Item(R.drawable.ic_key, L10n.tr("agent_connect"), ":" + App.port + (App.bridgePaired ? " ✓" : ""), this::agentConnectDialog).withKey("agentConnect").withToggle(App.bridgePaired));
             items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_power, L10n.tr(App.bridgeEnabled ? "bridge_off" : "bridge_on"),
-                    L10n.tr("bridge_switch_sub"), this::toggleBridge).withKey("agentConnect"));
+                    L10n.tr("bridge_switch_sub"), this::toggleBridge).withKey("agentConnect").withToggle(App.bridgeEnabled));
             items.add(new Item(R.drawable.ic_notification, L10n.tr(App.bgBridge ? "bg_off" : "bg_on"),
-                    L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect"));
+                    L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect").withToggle(App.bgBridge));
         } else {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
-            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealthEngine"));
-            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"), L10n.tr("tg_sub"), () -> setMode("telegram")).withKey("telegramNative"));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"), L10n.tr("ig_sub"), () -> setMode("instagram")).withKey("instagramLite"));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
+            items.add(new Item(R.drawable.ic_palette, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealthEngine").withToggle(StealthEngine.hideWebdriver));
+            items.add(new Item(R.drawable.ic_telegram, L10n.tr("tg_native"), L10n.tr("tg_sub"), () -> setMode("telegram")).withKey("telegramNative"));
+            items.add(new Item(R.drawable.ic_instagram, L10n.tr("ig_lite"), App.instaVideoQuality + " · " + L10n.tr("ig_sub"), () -> setMode("instagram")).withKey("instagramLite"));
+            items.add(new Item(R.drawable.ic_sparkles, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
             items.add(new Item(R.drawable.ic_chart, L10n.tr("chart"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/chart/")).withKey("splitPresets"));
             items.add(new Item(R.drawable.ic_search, L10n.tr("screener"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/screener/")).withKey("splitPresets"));
             items.add(new Item(R.drawable.ic_swap, L10n.tr("swap"), null, this::swapPanes).withKey("splitPresets"));
             items.add(new Item(R.drawable.ic_layout, L10n.tr(App.single ? "layout_split" : "layout_single"), null, () -> setSingle(!App.single)).withKey("splitPresets"));
-            items.add(new Item(R.drawable.ic_pin, L10n.tr("split_5050"), null, () -> setSplitRatio(0.5f)).withKey("splitPresets"));
+            items.add(new Item(R.drawable.ic_split, L10n.tr("split_5050"), null, () -> setSplitRatio(0.5f)).withKey("splitPresets"));
             items.add(new Item(R.drawable.ic_link, L10n.tr("bottom_url"), null, () -> promptUrl(App.bottom)).withKey("splitPresets"));
             items.add(new Item(R.drawable.ic_eyeoff, L10n.tr(App.bottom.sleeping ? "wake_bottom" : "sleep_bottom"),
-                    L10n.tr("ram_note"), () -> sleepBottom(!App.bottom.sleeping)).withKey("perf"));
+                    L10n.tr("ram_note"), () -> sleepBottom(!App.bottom.sleeping)).withKey("perf").withToggle(App.bottom.sleeping));
             items.add(new Item(R.drawable.ic_shield, L10n.tr(App.blockTrackers ? "trackers_blocked" : "trackers_allowed"), null,
-                    () -> { App.blockTrackers = !App.blockTrackers; Store.saveSettings(); reloadPanes(); }).withKey("siteShield"));
-            items.add(new Item(R.drawable.ic_download, L10n.tr(App.blockImages ? "images_blocked" : "images_allowed"), null,
-                    () -> { App.blockImages = !App.blockImages; Store.saveSettings(); reloadPanes(); }).withKey("perf"));
+                    () -> { App.blockTrackers = !App.blockTrackers; Store.saveSettings(); reloadPanes(); }).withKey("siteShield").withToggle(App.blockTrackers));
+            items.add(new Item(R.drawable.ic_datasaver, L10n.tr(App.blockImages ? "images_blocked" : "images_allowed"), null,
+                    () -> { App.blockImages = !App.blockImages; Store.saveSettings(); reloadPanes(); }).withKey("perf").withToggle(App.blockImages));
             items.add(new Item(R.drawable.ic_desktop, L10n.tr("desktop_site"),
                     (App.top.desktop && (App.bottom == null || App.bottom.desktop)) ? L10n.tr("state_on") : L10n.tr("state_off"),
-                    () -> { boolean dv = !App.top.desktop; App.top.desktop = dv; App.bottom.desktop = dv; applyDesktop(App.top); applyDesktop(App.bottom); }).withKey("desktopSite"));
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog).withKey("customCssJs"));
+                    () -> { boolean dv = !App.top.desktop; App.top.desktop = dv; App.bottom.desktop = dv; applyDesktop(App.top); applyDesktop(App.bottom); }).withKey("desktopSite").withToggle(App.top.desktop));
+            items.add(new Item(R.drawable.ic_code, L10n.tr("custom_injection"), L10n.tr("custom_injection_sub"), this::customInjectionDialog).withKey("customCssJs"));
             items.add(new Item(R.drawable.ic_star, L10n.tr("bookmarks"), null, this::bookmarksDialog).withKey("bookmarks"));
             items.add(new Item(R.drawable.ic_history, L10n.tr("history"), null, this::historyDialog).withKey("history"));
             items.add(new Item(R.drawable.ic_download, L10n.tr("downloads"), TransferEngine.defaultThreads + "x Turbo", this::downloadsDialog).withKey("downloads"));
             items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog).withKey("settings"));
             items.add(new Item(R.drawable.ic_globe, L10n.tr("to_browser"), null, () -> setMode("browser")).withKey("tabs"));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealthEngine"));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port, this::agentConnectDialog).withKey("agentConnect"));
+            items.add(new Item(R.drawable.ic_plug, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealthEngine").withToggle(AgentA11y.ready()));
+            items.add(new Item(R.drawable.ic_key, L10n.tr("agent_connect"), ":" + App.port, this::agentConnectDialog).withKey("agentConnect").withToggle(App.bridgePaired));
             items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_power, L10n.tr(App.bridgeEnabled ? "bridge_off" : "bridge_on"),
-                    L10n.tr("bridge_switch_sub"), this::toggleBridge).withKey("agentConnect"));
+                    L10n.tr("bridge_switch_sub"), this::toggleBridge).withKey("agentConnect").withToggle(App.bridgeEnabled));
             items.add(new Item(R.drawable.ic_notification, L10n.tr(App.bgBridge ? "bg_off" : "bg_on"),
-                    L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect"));
+                    L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect").withToggle(App.bgBridge));
         }
         showSheetStyled(L10n.tr("menu"), R.drawable.ic_menu, items, null, true);
     }
@@ -2737,17 +2876,27 @@ public class MainActivity extends Activity {
         try { startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception ignored) { }
     }
 
-    /** Toggles the reading mode on the active pane. */
+    /** Toggles the reading mode on the active pane cleanly (ON <-> OFF). */
     private void toggleReadMode() {
         final WebView w = activeWebView();
         if (w == null) { Toast.makeText(this, L10n.tr("no_page"), Toast.LENGTH_SHORT).show(); return; }
+        final Tab t = "browser".equals(App.mode) ? App.activeTab() : null;
         w.evaluateJavascript("(function(){try{return !!document.getElementById('__tw_reader')}catch(e){return false}})()",
             cur -> {
-                boolean on = cur != null && cur.contains("true");
-                String js = "return TW.readMode(" + (!on) + ",19)";
+                boolean on = (cur != null && cur.contains("true")) || (t != null && t.reader);
+                final boolean targetOn = !on;
+                String js = "if(window.TW&&TW.readMode){TW.readMode(" + targetOn + ",19);}";
                 w.evaluateJavascript(js, res -> {
-                    if (res != null && res.contains("\"error\"")) Toast.makeText(MainActivity.this, L10n.tr("read_mode_fail"), Toast.LENGTH_SHORT).show();
-                    else Toast.makeText(MainActivity.this, on ? L10n.tr("read_mode_off") : L10n.tr("read_mode_on"), Toast.LENGTH_SHORT).show();
+                    if (res != null && res.contains("\"error\"")) {
+                        Toast.makeText(MainActivity.this, L10n.tr("read_mode_fail"), Toast.LENGTH_SHORT).show();
+                    } else {
+                        if (t != null) {
+                            t.reader = targetOn;
+                            Store.saveTabs();
+                        }
+                        updateActiveModesBanner();
+                        Toast.makeText(MainActivity.this, targetOn ? L10n.tr("read_mode_on") : L10n.tr("read_mode_off"), Toast.LENGTH_SHORT).show();
+                    }
                 });
             });
     }
@@ -3778,8 +3927,10 @@ public class MainActivity extends Activity {
         if ("cleanCopy".equals(key)) return L10n.tr("clean_copy_url");
         if ("userscripts".equals(key)) return L10n.tr("userscripts");
         if ("tts".equals(key)) return L10n.tr("read_aloud");
+        if ("autoScroll".equals(key)) return L10n.tr("auto_scroll");
         if ("perf".equals(key)) return L10n.tr("perf_diag");
         if ("translate".equals(key)) return L10n.tr("translate_page");
+        if ("settings".equals(key)) return L10n.tr("settings");
         return key;
     }
 
@@ -3788,12 +3939,14 @@ public class MainActivity extends Activity {
         if ("telegramNative".equals(key)) return "✈";
         if ("instagramLite".equals(key)) return "📷";
         if ("downloads".equals(key) || "mediaSniffer".equals(key)) return "⬇";
-        if ("aiAsk".equals(key) || "aihub".equals(key)) return "⚡";
+        if ("aiAsk".equals(key) || "aihub".equals(key)) return "✨";
         if ("bookmarks".equals(key)) return "★";
         if ("darkPage".equals(key)) return "☾";
         if ("elementPicker".equals(key)) return "⌖";
-        if ("recipes".equals(key)) return "⚙";
+        if ("recipes".equals(key)) return "⌘";
         if ("superHub".equals(key)) return "❖";
+        if ("readerMode".equals(key)) return "📖";
+        if ("autoScroll".equals(key)) return "↕";
         return "●";
     }
 
@@ -3839,6 +3992,7 @@ public class MainActivity extends Activity {
             res = R.drawable.ic_globe;
             runAct = () -> { Tab t = App.activeTab(); if (t != null && t.wv != null) t.wv.loadDataWithBaseURL("https://speeddial.local/", speedDialHtml(), "text/html", "utf-8", null); };
         } else if ("aihub".equals(btnId)) {
+            aiBtn.setImageResource(R.drawable.ic_sparkles);
             aiBtn.setOnLongClickListener(v -> { handleBarLongPress(btnId, "bottom"); return true; });
             return aiBtn;
         } else if ("tabs".equals(btnId)) {
@@ -3849,19 +4003,29 @@ public class MainActivity extends Activity {
         else if ("history".equals(btnId)) { res = R.drawable.ic_history; }
         else if ("darkPage".equals(btnId)) {
             res = R.drawable.ic_moon;
-            runAct = () -> { Tab t = App.activeTab(); if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); } };
+            runAct = () -> { Tab t = App.activeTab(); if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) { t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); String sjs = SoulEngine.buildStylingJs(t.dark); if (!sjs.isEmpty()) t.wv.evaluateJavascript(sjs, null); } updateActiveModesBanner(); } };
         }
         else if ("reader".equals(btnId) || "readerMode".equals(btnId)) { res = R.drawable.ic_book; }
-        else if ("media".equals(btnId) || "mediaSniffer".equals(btnId) || "downloads".equals(btnId)) { res = R.drawable.ic_download; }
+        else if ("media".equals(btnId) || "mediaSniffer".equals(btnId)) { res = R.drawable.ic_film; }
+        else if ("downloads".equals(btnId)) { res = R.drawable.ic_download; }
         else if ("cleanCopy".equals(btnId)) { res = R.drawable.ic_copy; }
-        else if ("elementPicker".equals(btnId)) { res = R.drawable.ic_search; }
-        else if ("recipes".equals(btnId) || "aiAsk".equals(btnId) || "instagramLite".equals(btnId) || "perf".equals(btnId)) { res = R.drawable.ic_bolt; }
-        else if ("superHub".equals(btnId) || "soulCustomizer".equals(btnId) || "macrosVault".equals(btnId) || "customCssJs".equals(btnId) || "userscripts".equals(btnId)) { res = R.drawable.ic_sliders; }
-        else if ("translate".equals(btnId) || "tts".equals(btnId)) { res = R.drawable.ic_globe; }
-        else if ("split".equals(btnId) || "splitPresets".equals(btnId)) { res = R.drawable.ic_layout; }
-        else if ("stealthEngine".equals(btnId) || "siteShield".equals(btnId) || "elementBlocker".equals(btnId)) { res = R.drawable.ic_shield; }
-        else if ("telegramNative".equals(btnId)) { res = R.drawable.ic_share; }
-        else if ("xhrCapture".equals(btnId)) { res = R.drawable.ic_link; }
+        else if ("elementPicker".equals(btnId)) { res = R.drawable.ic_target; }
+        else if ("recipes".equals(btnId)) { res = R.drawable.ic_database; }
+        else if ("aiAsk".equals(btnId)) { res = R.drawable.ic_sparkles; }
+        else if ("instagramLite".equals(btnId)) { res = R.drawable.ic_instagram; }
+        else if ("perf".equals(btnId)) { res = R.drawable.ic_speed; }
+        else if ("superHub".equals(btnId)) { res = R.drawable.ic_layers; }
+        else if ("soulCustomizer".equals(btnId)) { res = R.drawable.ic_palette; }
+        else if ("macrosVault".equals(btnId)) { res = R.drawable.ic_plug; }
+        else if ("customCssJs".equals(btnId) || "userscripts".equals(btnId)) { res = R.drawable.ic_code; }
+        else if ("translate".equals(btnId)) { res = R.drawable.ic_translate; }
+        else if ("tts".equals(btnId)) { res = R.drawable.ic_tts; }
+        else if ("autoScroll".equals(btnId)) { res = R.drawable.ic_autoscroll; }
+        else if ("split".equals(btnId) || "splitPresets".equals(btnId)) { res = R.drawable.ic_split; }
+        else if ("stealthEngine".equals(btnId) || "siteShield".equals(btnId)) { res = R.drawable.ic_shield; }
+        else if ("elementBlocker".equals(btnId)) { res = R.drawable.ic_eyeoff; }
+        else if ("telegramNative".equals(btnId)) { res = R.drawable.ic_telegram; }
+        else if ("xhrCapture".equals(btnId)) { res = R.drawable.ic_network; }
         else { res = R.drawable.ic_menu; runAct = this::showMenu; }
 
         final Runnable finalAct = runAct;
@@ -3877,6 +4041,9 @@ public class MainActivity extends Activity {
             }
         });
         int tint = Theme.parseColorSafe(SoulEngine.barAccentColor, Theme.TEXT);
+        if (tint == Theme.TEXT && !"back".equals(btnId) && !"forward".equals(btnId) && !"reload".equals(btnId) && !"menu".equals(btnId)) {
+            tint = colorForKey(btnId);
+        }
         boolean isDragSrc = btnId.equals(draggingBarKey) && "bottom".equals(draggingBarSource);
         iv.setColorFilter(isDragSrc ? Color.WHITE : tint);
         float br = Theme.menuRadiusForShape(SoulEngine.menuItemShape);
@@ -3991,10 +4158,10 @@ public class MainActivity extends Activity {
     private void showQuickPinsMenu() {
         java.util.ArrayList<Item> items = new java.util.ArrayList<>();
         for (final String pKey : SoulEngine.quickPins) {
-            items.add(new Item(R.drawable.ic_bolt, labelForSoulKey(pKey), "Pinned Quick Action", () -> execSoulAction(pKey)));
+            items.add(new Item(R.drawable.ic_sparkles, labelForSoulKey(pKey), "Pinned Quick Action", () -> execSoulAction(pKey)).withKey(pKey));
         }
-        items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("quick_pins"), this::soulCustomizerDialog));
-        showSheet(L10n.tr("quick_pins"), R.drawable.ic_bolt, items, null);
+        items.add(new Item(R.drawable.ic_palette, L10n.tr("soul_customizer"), L10n.tr("quick_pins"), this::soulCustomizerDialog).withKey("soulCustomizer"));
+        showSheet(L10n.tr("quick_pins"), R.drawable.ic_sparkles, items, null);
     }
 
     private void execSoulAction(String action) {
@@ -4020,11 +4187,11 @@ public class MainActivity extends Activity {
         else if ("xhrCapture".equals(action)) recipesAndCliDialog("xhr");
         else if ("darkPage".equals(action)) {
             Tab t = App.activeTab();
-            if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); }
+            if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) { t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); String sjs = SoulEngine.buildStylingJs(t.dark); if (!sjs.isEmpty()) t.wv.evaluateJavascript(sjs, null); } updateActiveModesBanner(); }
         }
         else if ("desktopSite".equals(action)) {
             Tab t = App.activeTab();
-            if (t != null) { t.desktop = !t.desktop; if (t.wv != null) { t.wv.getSettings().setUserAgentString(buildUa(baseUa, t.desktop)); t.wv.reload(); } Store.saveTabs(); }
+            if (t != null) { t.desktop = !t.desktop; if (t.wv != null) { t.wv.getSettings().setUserAgentString(buildUa(baseUa, t.desktop)); t.wv.reload(); } Store.saveTabs(); updateActiveModesBanner(); }
         }
         else if ("customCssJs".equals(action)) customInjectionDialog();
         else if ("siteShield".equals(action)) siteInfoDialog();
@@ -4032,6 +4199,7 @@ public class MainActivity extends Activity {
         else if ("cleanCopy".equals(action)) copyUrl();
         else if ("userscripts".equals(action)) userscriptsDialog();
         else if ("tts".equals(action)) toggleTtsReadAloud();
+        else if ("autoScroll".equals(action)) toggleAutoScroll(2);
         else if ("perf".equals(action)) perfDiagnosticsDialog();
         else if ("translate".equals(action)) translateDialog();
         else if ("soulCustomizer".equals(action)) soulCustomizerDialog();
@@ -4552,6 +4720,7 @@ public class MainActivity extends Activity {
                         ttsEngine.setSpeechRate(Math.max(0.5f, Math.min(2.0f, rate)));
                         ttsEngine.speak(clean, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "tvagent_tts");
                         ttsActive = true;
+                        App.main.post(this::updateActiveModesBanner);
                     } catch (Exception ignored) { }
                 }
             });
@@ -4560,6 +4729,7 @@ public class MainActivity extends Activity {
                 ttsEngine.setSpeechRate(Math.max(0.5f, Math.min(2.0f, rate)));
                 ttsEngine.speak(clean, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "tvagent_tts");
                 ttsActive = true;
+                updateActiveModesBanner();
             } catch (Exception ignored) { }
         }
     }
@@ -4569,6 +4739,7 @@ public class MainActivity extends Activity {
         if (ttsEngine != null) {
             try { ttsEngine.stop(); } catch (Exception ignored) { }
         }
+        updateActiveModesBanner();
     }
 
     public void toggleTtsReadAloud() {
@@ -4602,6 +4773,7 @@ public class MainActivity extends Activity {
         } else {
             w.evaluateJavascript("(function(){if(window.__tvAutoScroll){clearInterval(window.__tvAutoScroll);window.__tvAutoScroll=null;}})()", null);
         }
+        updateActiveModesBanner();
         Toast.makeText(this, L10n.tr("auto_scroll") + ": " + L10n.tr(autoScrollActive ? "state_on" : "state_off"), Toast.LENGTH_SHORT).show();
     }
 
@@ -4977,11 +5149,15 @@ public class MainActivity extends Activity {
     public void startElementPicker() {
         WebView w = currentWeb();
         if (w == null) { Toast.makeText(this, L10n.tr("no_page"), Toast.LENGTH_SHORT).show(); return; }
-        w.evaluateJavascript("if(window.TW&&TW.pickMode)TW.pickMode(true)", null);
-        Toast.makeText(this, L10n.tr("pick_hint"), Toast.LENGTH_SHORT).show();
+        elementPickerActive = !elementPickerActive;
+        w.evaluateJavascript("if(window.TW&&TW.pickMode)TW.pickMode(" + elementPickerActive + ")", null);
+        updateActiveModesBanner();
+        Toast.makeText(this, elementPickerActive ? L10n.tr("pick_hint") : (L10n.tr("element_picker") + ": " + L10n.tr("state_off")), Toast.LENGTH_SHORT).show();
     }
 
     private void pickedElementDialog(final String jsonStr) {
+        elementPickerActive = false;
+        updateActiveModesBanner();
         try {
             JSONObject o = new JSONObject(jsonStr);
             final String sel = o.optString("sel", "body");
@@ -5354,6 +5530,7 @@ public class MainActivity extends Activity {
         if ("perf".equals(key)) { perfDiagnosticsDialog(); return; }
         if ("readerMode".equals(key)) { textSizeDialog(); return; }
         if ("translate".equals(key)) { translateDialog(); return; }
+        if ("autoScroll".equals(key) || "tts".equals(key)) { superAppTabDialog("notes"); return; }
         if ("agentConnect".equals(key)) { agentConnectDialog(); return; }
         if ("bookmarks".equals(key)) { bookmarksDialog(); return; }
         if ("history".equals(key)) { historyDialog(); return; }
@@ -5505,7 +5682,7 @@ public class MainActivity extends Activity {
         addSafely(l, apiHashInp);
 
         LinearLayout body = Theme.sheet(this);
-        addSafely(body, Theme.header(this, L10n.tr("telegraph"), R.drawable.ic_share, v -> dismissSheet()));
+        addSafely(body, Theme.header(this, L10n.tr("telegraph"), R.drawable.ic_telegram, v -> dismissSheet()));
         addSafely(body, scroll(l));
         addSafely(body, Theme.rule(this));
         addSafely(body, footer(L10n.tr("save"), () -> {
@@ -5600,6 +5777,93 @@ public class MainActivity extends Activity {
 
     private void instagramSettingsDialog() {
         LinearLayout l = dialogList();
+        addSafely(l, Theme.section(this, L10n.tr("ig_quality_preset") + " (ARMv7 Speed & Data-Saver)"));
+        LinearLayout qRow = new LinearLayout(this);
+        qRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(qRow, dp(4), 0, dp(4), dp(6));
+        for (final String qp : new String[]{ "auto", "ultra_low", "low", "medium", "high" }) {
+            boolean act = qp.equals(App.instaMediaQuality);
+            TextView b = Theme.actionBtn(this, "ultra_low".equals(qp) ? "Ultra" : qp.toUpperCase(java.util.Locale.US),
+                    act ? 0xFFE1306C : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                App.applyInstaQualityPreset(qp);
+                Store.saveSettings();
+                injectInstaLiteJs();
+                if ("instagram".equals(App.mode)) renderInstagramScreen();
+                instagramSettingsDialog();
+            });
+            b.setTextSize(10f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(3);
+            addSafely(qRow, b, lp);
+        }
+        addSafely(l, qRow);
+
+        addSafely(l, Theme.section(this, L10n.tr("ig_video_quality") + ": " + App.instaVideoQuality));
+        LinearLayout vqRow = new LinearLayout(this);
+        vqRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(vqRow, dp(4), 0, dp(4), dp(6));
+        for (final String vq : new String[]{ "240p", "480p", "720p", "1080p" }) {
+            boolean act = vq.equals(App.instaVideoQuality);
+            TextView b = Theme.actionBtn(this, vq, act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                App.instaVideoQuality = vq;
+                App.instaDataSaver = !"1080p".equals(vq);
+                Store.saveSettings();
+                injectInstaLiteJs();
+                if ("instagram".equals(App.mode)) renderInstagramScreen();
+                instagramSettingsDialog();
+            });
+            b.setTextSize(10.5f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(vqRow, b, lp);
+        }
+        addSafely(l, vqRow);
+
+        addSafely(l, Theme.section(this, L10n.tr("ig_photo_quality") + ": " + App.instaPhotoQuality));
+        LinearLayout pqRow = new LinearLayout(this);
+        pqRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(pqRow, dp(4), 0, dp(4), dp(6));
+        for (final String pq : new String[]{ "low", "medium", "original" }) {
+            boolean act = pq.equals(App.instaPhotoQuality);
+            TextView b = Theme.actionBtn(this, pq.toUpperCase(java.util.Locale.US), act ? Theme.SUCCESS : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                App.instaPhotoQuality = pq;
+                Store.saveSettings();
+                injectInstaLiteJs();
+                instagramSettingsDialog();
+            });
+            b.setTextSize(10.5f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(pqRow, b, lp);
+        }
+        addSafely(l, pqRow);
+
+        addSafely(l, Theme.section(this, L10n.tr("ig_video_preload") + ": " + App.instaVideoPreload));
+        LinearLayout plRow = new LinearLayout(this);
+        plRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(plRow, dp(4), 0, dp(4), dp(6));
+        for (final String pl : new String[]{ "none", "metadata", "auto" }) {
+            boolean act = pl.equals(App.instaVideoPreload);
+            TextView b = Theme.actionBtn(this, pl.toUpperCase(java.util.Locale.US), act ? 0xFFF59E0B : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                App.instaVideoPreload = pl;
+                Store.saveSettings();
+                injectInstaLiteJs();
+                instagramSettingsDialog();
+            });
+            b.setTextSize(10.5f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(plRow, b, lp);
+        }
+        addSafely(l, plRow);
+
+        addSetting(l, switchRow(L10n.tr("ig_thumb_first"), "Load lightweight thumbnails before video buffers", App.instaThumbFirst, on -> {
+            App.instaThumbFirst = on; Store.saveSettings(); injectInstaLiteJs();
+        }));
+        addSetting(l, switchRow(L10n.tr("ig_pause_offscreen"), "Auto-pause videos out of viewport to save RAM", App.instaPauseOffscreen, on -> {
+            App.instaPauseOffscreen = on; Store.saveSettings(); injectInstaLiteJs();
+        }));
+
         addSetting(l, switchRow(L10n.tr("fullscreen_mode"), "Hide top/bottom browser chrome in Instagram", App.instaFullscreen, on -> {
             App.instaFullscreen = on; Store.saveSettings();
             syncFullscreenBars("telegram".equals(App.mode), "instagram".equals(App.mode));
@@ -5624,7 +5888,7 @@ public class MainActivity extends Activity {
         }));
         addSetting(l, switchRow("Clean Feed (Hide Suggested/Sponsored)", "Strips algorithmic upsells & nagging banners", App.instaCleanFeed, on -> { App.instaCleanFeed = on; Store.saveSettings(); injectInstaLiteJs(); }));
         addSetting(l, switchRow("Disable Video Autoplay", "Huge RAM/battery saver on ARMv7 2GB phones", App.instaNoAutoplay, on -> { App.instaNoAutoplay = on; Store.saveSettings(); injectInstaLiteJs(); }));
-        addSetting(l, switchRow("Data Saver Mode", "Preload metadata=none on inline videos", App.instaDataSaver, on -> { App.instaDataSaver = on; Store.saveSettings(); injectInstaLiteJs(); }));
+        addSetting(l, switchRow("Data Saver Mode", "Aggressive bandwidth cap for reels & images", App.instaDataSaver, on -> { App.instaDataSaver = on; Store.saveSettings(); injectInstaLiteJs(); }));
         addSetting(l, switchRow(L10n.tr("shell_cache"), "Persist IG Web JS/CSS shell on disk & delta-sync only changed bundles", App.instaShellCache, on -> { App.instaShellCache = on; Store.saveSettings(); }));
         addSetting(l, switchRow("Instander Developer Options", "Show debug experiments badge inside feed", App.instaDevOptions, on -> { App.instaDevOptions = on; Store.saveSettings(); injectInstaLiteJs(); }));
 
@@ -5647,7 +5911,7 @@ public class MainActivity extends Activity {
             dismissSheet();
         }, null));
         LinearLayout body = Theme.sheet(this);
-        addSafely(body, Theme.header(this, L10n.tr("instander"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, Theme.header(this, L10n.tr("instander"), R.drawable.ic_instagram, v -> dismissSheet()));
         addSafely(body, scroll(l));
         addSafely(body, Theme.rule(this));
         addSafely(body, footer(L10n.tr("done"), null, null, null),
@@ -6071,6 +6335,7 @@ public class MainActivity extends Activity {
             TextView title = Theme.text(this, "Instander Pro", Theme.TEXT, 13.5f);
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             addSafely(top, title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addSafely(top, Theme.chip(this, "⚡ " + App.instaVideoQuality, 0xFFE1306C, Theme.SURFACE2, v -> instagramSettingsDialog()));
             addSafely(top, Theme.chip(this, App.instaGhostMode ? "👻 Ghost ✓" : "Ghost ○", App.instaGhostMode ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
                 App.instaGhostMode = !App.instaGhostMode; Store.saveSettings(); injectInstaLiteJs(); renderInstagramScreen();
             }));
@@ -6080,6 +6345,28 @@ public class MainActivity extends Activity {
             }));
             addSafely(top, Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> instagramSettingsDialog()));
             addSafely(wrap, top);
+
+            LinearLayout qBar = new LinearLayout(this);
+            qBar.setOrientation(LinearLayout.HORIZONTAL);
+            qBar.setBackgroundColor(Theme.BG);
+            Theme.pad(qBar, dp(8), dp(2), dp(8), dp(4));
+            String[][] qPresets = new String[][]{
+                { "ultra_low", "Ultra 240p" },
+                { "low", "Low 480p" },
+                { "medium", "Med 720p" },
+                { "high", "HD 1080p" }
+            };
+            for (final String[] qp : qPresets) {
+                boolean act = qp[0].equals(App.instaMediaQuality);
+                TextView qb = Theme.chip(this, qp[1], act ? Color.WHITE : Theme.MUTED, act ? 0xFFE1306C : Theme.SURFACE2, v -> {
+                    App.applyInstaQualityPreset(qp[0]);
+                    Store.saveSettings();
+                    injectInstaLiteJs();
+                    renderInstagramScreen();
+                });
+                addSafely(qBar, qb);
+            }
+            addSafely(wrap, qBar);
         }
 
         if (App.instaPane.wv == null) {
@@ -6135,6 +6422,7 @@ public class MainActivity extends Activity {
             fsBar.setBackground(Theme.glassCapsule(this, 20));
             Theme.pad(fsBar, dp(6), dp(4), dp(6), dp(4));
             addSafely(fsBar, Theme.chip(this, "✕", Color.WHITE, Theme.DANGER, v -> setMode("browser")));
+            addSafely(fsBar, Theme.chip(this, "⚡ " + App.instaVideoQuality, 0xFFE1306C, Theme.SURFACE2, v -> instagramSettingsDialog()));
             addSafely(fsBar, Theme.chip(this, "⬇ HD", Color.WHITE, Theme.ACCENT, v -> extractInstagramMedia()));
             addSafely(fsBar, Theme.chip(this, "📋", Theme.TEXT, Theme.SURFACE2, v -> copyInstaBioOrCaption()));
             addSafely(fsBar, Theme.chip(this, App.instaGhostMode ? "👻" : "●", App.instaGhostMode ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
@@ -6179,6 +6467,9 @@ public class MainActivity extends Activity {
     public void injectInstaLiteJs() {
         WebView w = App.instaPane.wv;
         if (w == null) return;
+        int maxImgW = App.instaTargetImageMaxWidth();
+        String preloadVal = ("none".equals(App.instaVideoPreload) || "metadata".equals(App.instaVideoPreload))
+                ? App.instaVideoPreload : "auto";
         StringBuilder js = new StringBuilder("(function(){try{");
         js.append("window.__igGhost=").append(App.instaGhostMode ? "true" : "false").append(";");
         js.append("window.__igStoryNoSeen=").append(App.instaStoryNoSeen ? "true" : "false").append(";");
@@ -6196,8 +6487,24 @@ public class MainActivity extends Activity {
               .append("(document.head||document.documentElement).appendChild(st);")
               .append("document.querySelectorAll('article').forEach(function(a){var t=(a.innerText||'').slice(0,220);if(t.indexOf('Suggested for you')>=0||t.indexOf('Sponsored')>=0)a.style.display='none';});");
         }
-        if (App.instaNoAutoplay || App.instaDataSaver) {
-            js.append("document.querySelectorAll('video').forEach(function(v){v.preload='none';v.autoplay=false;v.removeAttribute('autoplay');if(!v.paused&&!v.__twPlay){v.pause();}});");
+        // Adaptive Image Quality & Lazy-Load Engine (preserves HD URL in dataset.twHdSrc for 1-tap Save HD)
+        if (maxImgW > 0) {
+            js.append("document.querySelectorAll('article img,header img').forEach(function(img){try{img.loading='lazy';img.decoding='async';")
+              .append("var ss=img.dataset.twRawSrcset||img.getAttribute('srcset')||'';if(!ss)return;if(!img.dataset.twRawSrcset)img.dataset.twRawSrcset=ss;")
+              .append("var parts=ss.split(',').map(function(p){var s=p.trim().split(' ');return {u:s[0],w:parseInt(s[1]||'0',10)||9999};}).filter(function(x){return !!x.u;});")
+              .append("if(parts.length){parts.sort(function(a,b){return a.w-b.w;});img.dataset.twHdSrc=parts[parts.length-1].u;")
+              .append("var pick=parts[0];for(var i=0;i<parts.length;i++){if(parts[i].w<=").append(maxImgW).append(")pick=parts[i];}")
+              .append("img.removeAttribute('srcset');if(pick.u&&img.src!==pick.u)img.src=pick.u;}}catch(e){}});");
+        }
+        // Adaptive Video Preload + Offscreen Auto-Pause Engine
+        js.append("document.querySelectorAll('video').forEach(function(v){v.preload='").append(preloadVal).append("';");
+        if (App.instaNoAutoplay || App.instaDataSaver || App.instaThumbFirst) {
+            js.append("v.autoplay=false;v.removeAttribute('autoplay');if(!v.paused&&!v.__twPlay){v.pause();}");
+        }
+        js.append("});");
+        if (App.instaPauseOffscreen) {
+            js.append("if(!window.__twIgVidObs&&window.IntersectionObserver){window.__twIgVidObs=new IntersectionObserver(function(es){es.forEach(function(en){if(!en.isIntersecting&&!en.target.paused)en.target.pause();});},{threshold:0.2});}");
+            js.append("if(window.__twIgVidObs){document.querySelectorAll('video').forEach(function(v){window.__twIgVidObs.observe(v);});}");
         }
         if (App.instaCopyHelper) {
             js.append("document.documentElement.style.webkitUserSelect='text';document.documentElement.style.userSelect='text';");
@@ -6209,7 +6516,7 @@ public class MainActivity extends Activity {
     private void extractInstagramMedia() {
         WebView w = App.instaPane.wv;
         if (w == null) return;
-        String js = "(function(){var out=[],seen={};function add(u){if(!u||u.indexOf('http')!==0||seen[u])return;seen[u]=1;out.push(u);}function bestSrc(img){var ss=img.getAttribute('srcset')||'';if(ss){var parts=ss.split(',');var last=(parts[parts.length-1]||'').trim().split(' ')[0];if(last)return last;}return img.currentSrc||img.src||'';}document.querySelectorAll('video').forEach(function(v){add(v.currentSrc||v.src);});document.querySelectorAll('article img,header img').forEach(function(el){var u=bestSrc(el);if(u&&u.indexOf('s150x150')<0)add(u);});return JSON.stringify(out.slice(0,12));})()";
+        String js = "(function(){var out=[],seen={};function add(u){if(!u||u.indexOf('http')!==0||seen[u])return;seen[u]=1;out.push(u);}function bestSrc(img){if(img.dataset&&img.dataset.twHdSrc)return img.dataset.twHdSrc;var ss=img.dataset.twRawSrcset||img.getAttribute('srcset')||'';if(ss){var parts=ss.split(',');var last=(parts[parts.length-1]||'').trim().split(' ')[0];if(last)return last;}return img.currentSrc||img.src||'';}document.querySelectorAll('video').forEach(function(v){add(v.currentSrc||v.src);});document.querySelectorAll('article img,header img').forEach(function(el){var u=bestSrc(el);if(u&&u.indexOf('s150x150')<0)add(u);});return JSON.stringify(out.slice(0,12));})()";
         w.evaluateJavascript(js, val -> {
             try {
                 String unq = new org.json.JSONArray("[" + val + "]").optString(0, "[]");

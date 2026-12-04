@@ -361,7 +361,7 @@ public class BridgeServer {
                     || ("/macro".equals(r) && ("upsert".equals(b.optString("action")) || "add".equals(b.optString("action")) || "delete".equals(b.optString("action")) || "run".equals(b.optString("action"))))
                     || ("/session".equals(r) && ("save".equals(b.optString("action")) || "restore".equals(b.optString("action")) || "delete".equals(b.optString("action"))))
                     || ("/tg".equals(r) && ("setConfig".equals(b.optString("op")) || "config".equals(b.optString("op")) || "send".equals(b.optString("op")) || "addChat".equals(b.optString("op"))))
-                    || ("/insta".equals(r) && (b.has("tab") || b.has("cleanFeed") || b.has("noAutoplay") || b.has("dataSaver")))
+                    || ("/insta".equals(r) && (b.has("tab") || b.has("cleanFeed") || b.has("noAutoplay") || b.has("dataSaver") || b.has("mediaQuality") || b.has("videoQuality") || b.has("photoQuality") || b.has("videoPreload")))
                     || ("/aihub".equals(r) && b.has("action"))
                     || ("/sniffer".equals(r) && b.has("action") && !"rescan".equals(b.optString("action")))
                     || ("/scripts".equals(r) && b.has("action") && !"list".equals(b.optString("action")))
@@ -1689,6 +1689,12 @@ public class BridgeServer {
                 if (b.has("copyHelper")) { App.instaCopyHelper = b.optBoolean("copyHelper", true); changed = true; }
                 if (b.has("hdDp")) { App.instaHdDp = b.optBoolean("hdDp", true); changed = true; }
                 if (b.has("devOptions")) { App.instaDevOptions = b.optBoolean("devOptions", false); changed = true; }
+                if (b.has("mediaQuality")) { App.applyInstaQualityPreset(b.optString("mediaQuality", "auto")); changed = true; }
+                if (b.has("videoQuality")) { App.instaVideoQuality = b.optString("videoQuality", "480p"); changed = true; }
+                if (b.has("photoQuality")) { App.instaPhotoQuality = b.optString("photoQuality", "medium"); changed = true; }
+                if (b.has("videoPreload")) { App.instaVideoPreload = b.optString("videoPreload", "metadata"); changed = true; }
+                if (b.has("thumbFirst")) { App.instaThumbFirst = b.optBoolean("thumbFirst", true); changed = true; }
+                if (b.has("pauseOffscreen")) { App.instaPauseOffscreen = b.optBoolean("pauseOffscreen", true); changed = true; }
                 if (b.has("shellCache")) { App.instaShellCache = b.optBoolean("shellCache", true); changed = true; }
                 if (changed) Store.saveSettings();
                 if (b.optBoolean("open", false) && a != null) {
@@ -1706,6 +1712,9 @@ public class BridgeServer {
                         .put("hideTyping", App.instaHideTyping).put("fullscreen", App.instaFullscreen)
                         .put("copyHelper", App.instaCopyHelper).put("hdDp", App.instaHdDp)
                         .put("devOptions", App.instaDevOptions).put("shellCache", App.instaShellCache)
+                        .put("mediaQuality", App.instaMediaQuality).put("videoQuality", App.instaVideoQuality)
+                        .put("photoQuality", App.instaPhotoQuality).put("videoPreload", App.instaVideoPreload)
+                        .put("thumbFirst", App.instaThumbFirst).put("pauseOffscreen", App.instaPauseOffscreen)
                         .put("url", App.instaPane != null ? App.instaPane.lastUrl : "");
             }
             case "/cache": {
