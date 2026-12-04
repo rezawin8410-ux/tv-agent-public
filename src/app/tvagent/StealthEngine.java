@@ -99,6 +99,11 @@ public final class StealthEngine {
     return ua;
   }
 
+  public static String cleanMobileUa() {
+    return cleanUserAgent(
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
+  }
+
   public static void applyWebViewStealth(WebView w, WebSettings s) {
     if (w == null || s == null) return;
     if (cleanMobileUa) {

@@ -353,5 +353,36 @@ public class L10n {
         k("resume", "ادامه", "Resume");
         k("pause", "توقف", "Pause");
         k("retry", "تلاش مجدد", "Retry");
+
+        // v5.0 Pro: Instander, Telegraph, Persistent Web Shell Cache + Delta Sync, Fullscreen, Mini Customizer & Long-Press Drag
+        k("customize_short", "شخصی‌سازی", "Customize");
+        k("instander", "اینستادر حرفه‌ای (Instander)", "Instander Pro Engine");
+        k("telegraph", "تلگراف حرفه‌ای (Telegraph)", "Telegraph Pro Features");
+        k("ghost_mode", "حالت روح (Ghost Mode)", "Ghost Mode (Anonymous)");
+        k("story_no_seen", "عدم ثبت بازدید استوری", "Hide Story Seen");
+        k("dm_no_seen", "عدم ثبت سین دایرکت (DM)", "Hide DM Read Receipt");
+        k("hide_typing", "مخفی‌سازی وضعیت تایپینگ و لایو", "Hide Typing & Live Presence");
+        k("copy_caption", "کپی با یک لمس بیو و کپشن", "1-Tap Bio & Caption Copy");
+        k("hd_dp", "دانلود عکس پروفایل HD و مدیا", "HD Profile Pic & 1-Tap Media");
+        k("forward_no_quote", "فوروارد بدون نقل‌قول", "Forward Without Quote");
+        k("shell_cache", "کش ماندگار پوسته + آپدیت تفاضلی", "Persistent Shell Cache + Delta Sync");
+        k("delta_sync", "بروزرسانی تفاضلی", "Delta Sync");
+        k("clear_shell_cache", "پاکسازی کش پوسته", "Clear Shell Cache");
+        k("fullscreen_mode", "باز شدن تمام‌صفحه واقعی", "True Full-Screen Mode");
+        k("exit_fullscreen", "خروج از تمام‌صفحه", "Exit Fullscreen");
+        k("item_size", "اندازه گزینه‌ها", "Item Size");
+        k("item_shape", "شکل گزینه‌ها", "Item Shape");
+        k("display_type", "نوع نمایش", "Display Type");
+        k("item_color", "رنگ تاکیدی و پس‌زمینه", "Accent & Fill Color");
+        k("pin_top_bar", "افزودن / جابجایی به نوار بالا", "Add / Move to Top Bar");
+        k("pin_bottom_bar", "افزودن / جابجایی به نوار پایین", "Add / Move to Bottom Bar");
+        k("long_press_action", "اکشن فشار طولانی (Long-Press)", "Long-Press Action");
+        k("long_press_drag_hint", "برای جابجایی و مرتب‌سازی روی هر گزینه نگه دارید", "Long-press any item to drag & reorder");
+        k("move_up", "انتقال بالا", "Move Up");
+        k("move_down", "انتقال پایین", "Move Down");
+        k("multi_account", "مدیریت چنداکانت", "Multi-Account Manager");
+        k("hidden_chats", "چت‌های مخفی (با رمز PIN)", "Hidden Chats (PIN Lock)");
+        k("bookmarks_msgs", "پیام‌های برگزیده", "Bookmarked Messages");
+        k("auto_reply", "پاسخ‌گوی خودکار کلمات کلیدی", "Auto-Reply Rules");
     }
 }

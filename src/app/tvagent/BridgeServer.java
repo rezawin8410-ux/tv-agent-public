@@ -731,8 +731,17 @@ public class BridgeServer {
                     changed = true;
                 } else {
                     if (b.has("toggleToolbar")) { SoulEngine.toggleToolbarButton(b.optString("toggleToolbar", "")); changed = true; }
+                    if (b.has("toggleTopBar")) { SoulEngine.toggleTopBarItem(b.optString("toggleTopBar", "")); changed = true; }
                     if (b.has("moveToolbar")) {
                         SoulEngine.moveToolbarButton(b.optString("moveToolbar", ""), b.optInt("delta", -1));
+                        changed = true;
+                    }
+                    if (b.has("moveTopBar")) {
+                        SoulEngine.moveTopBarItem(b.optString("moveTopBar", ""), b.optInt("delta", -1));
+                        changed = true;
+                    }
+                    if (b.has("moveAnyToBar")) {
+                        SoulEngine.moveAnyItemToBar(b.optString("moveAnyToBar", ""), b.optString("targetBar", "top"));
                         changed = true;
                     }
                     if (b.has("toggleQuickPin")) { SoulEngine.toggleQuickPin(b.optString("toggleQuickPin", "")); changed = true; }
@@ -747,7 +756,9 @@ public class BridgeServer {
                     JSONObject merged = SoulEngine.toJson();
                     String[] patchKeys = new String[]{
                         "barPosition", "barX", "barY", "menuLayout", "menuColumns", "quickPins",
-                        "autoHideBars", "toolbarButtons", "menuOrder", "hiddenMenuItems",
+                        "autoHideBars", "toolbarButtons", "topBarItems", "menuOrder", "hiddenMenuItems",
+                        "menuItemSize", "menuItemShape", "menuItemDisplayType", "menuAccentColor", "barAccentColor",
+                        "longPressAction", "longPressDragEnabled", "barLongPressAction",
                         "gestureLeft", "gestureRight", "doubleTapBar", "floatingEnabled", "floatingSide",
                         "floatingX", "floatingY", "floatingAction", "speedDialCols", "speedDialBg",
                         "speedDialWallpaper", "showBookmarks", "showRecent", "showFeed", "webFont",
@@ -1395,6 +1406,13 @@ public class BridgeServer {
                         .put("totalCatalog", AiHub.catalog.size())
                         .put("customCount", AiHub.customServices.size())
                         .put("favoritesCount", AiHub.favorites.size());
+                JSONObject instStat = new JSONObject()
+                        .put("tab", App.instaActiveTab).put("ghostMode", App.instaGhostMode)
+                        .put("storyNoSeen", App.instaStoryNoSeen).put("dmNoSeen", App.instaDmNoSeen)
+                        .put("hideTyping", App.instaHideTyping).put("fullscreen", App.instaFullscreen)
+                        .put("cleanFeed", App.instaCleanFeed).put("noAutoplay", App.instaNoAutoplay)
+                        .put("dataSaver", App.instaDataSaver).put("copyHelper", App.instaCopyHelper)
+                        .put("hdDp", App.instaHdDp).put("shellCache", App.instaShellCache);
                 return ok().put("mode", App.mode).put("split", App.split).put("single", App.single)
                         .put("focus", App.focus).put("a11y", AgentA11y.ready())
                         .put("headlessMode", App.activity == null)
@@ -1408,6 +1426,9 @@ public class BridgeServer {
                         .put("aihub", aiSummary).put("mediaCount", mArr.length()).put("detectedMedia", mArr)
                         .put("stealth", StealthEngine.toJson())
                         .put("transfer", TransferEngine.configJson())
+                        .put("telegraph", TelegramHub.statusJson(App.ctx))
+                        .put("instander", instStat)
+                        .put("webShellCache", WebShellCache.statsJson(App.ctx))
                         .put("macrosCount", ProTools.macros.size())
                         .put("sessionsCount", ProTools.sessions.size());
             }
@@ -1660,19 +1681,38 @@ public class BridgeServer {
                 if (b.has("cleanFeed")) { App.instaCleanFeed = b.optBoolean("cleanFeed", true); changed = true; }
                 if (b.has("noAutoplay")) { App.instaNoAutoplay = b.optBoolean("noAutoplay", true); changed = true; }
                 if (b.has("dataSaver")) { App.instaDataSaver = b.optBoolean("dataSaver", true); changed = true; }
+                if (b.has("ghostMode")) { App.instaGhostMode = b.optBoolean("ghostMode", true); changed = true; }
+                if (b.has("storyNoSeen")) { App.instaStoryNoSeen = b.optBoolean("storyNoSeen", true); changed = true; }
+                if (b.has("dmNoSeen")) { App.instaDmNoSeen = b.optBoolean("dmNoSeen", true); changed = true; }
+                if (b.has("hideTyping")) { App.instaHideTyping = b.optBoolean("hideTyping", true); changed = true; }
+                if (b.has("fullscreen")) { App.instaFullscreen = b.optBoolean("fullscreen", true); changed = true; }
+                if (b.has("copyHelper")) { App.instaCopyHelper = b.optBoolean("copyHelper", true); changed = true; }
+                if (b.has("hdDp")) { App.instaHdDp = b.optBoolean("hdDp", true); changed = true; }
+                if (b.has("devOptions")) { App.instaDevOptions = b.optBoolean("devOptions", false); changed = true; }
+                if (b.has("shellCache")) { App.instaShellCache = b.optBoolean("shellCache", true); changed = true; }
                 if (changed) Store.saveSettings();
                 if (b.optBoolean("open", false) && a != null) {
                     App.main.post(() -> a.setMode("instagram"));
                 } else if (changed && a != null && "instagram".equals(App.mode)) {
                     App.main.post(() -> {
                         a.renderInstagramScreen();
-                        a.injectActivePageNow();
+                        a.injectInstaLiteJs();
                     });
                 }
                 return ok().put("mode", App.mode).put("tab", App.instaActiveTab)
                         .put("cleanFeed", App.instaCleanFeed).put("noAutoplay", App.instaNoAutoplay)
-                        .put("dataSaver", App.instaDataSaver)
+                        .put("dataSaver", App.instaDataSaver).put("ghostMode", App.instaGhostMode)
+                        .put("storyNoSeen", App.instaStoryNoSeen).put("dmNoSeen", App.instaDmNoSeen)
+                        .put("hideTyping", App.instaHideTyping).put("fullscreen", App.instaFullscreen)
+                        .put("copyHelper", App.instaCopyHelper).put("hdDp", App.instaHdDp)
+                        .put("devOptions", App.instaDevOptions).put("shellCache", App.instaShellCache)
                         .put("url", App.instaPane != null ? App.instaPane.lastUrl : "");
+            }
+            case "/cache": {
+                JSONObject req = new JSONObject(b.toString());
+                if (!req.has("op") && q.containsKey("op")) req.put("op", q.get("op"));
+                if (!req.has("channel") && q.containsKey("channel")) req.put("channel", q.get("channel"));
+                return WebShellCache.actionJson(App.ctx, req);
             }
             case "/mcp_config": case "/mcp/config": {
                 JSONObject mcpServer = new JSONObject()
@@ -2676,7 +2716,8 @@ public class BridgeServer {
         api.put("POST /readmode", "{on?:true,fontSize?:12-32} reading mode — replaces the page with a clean single-column article view; {on:false} restores it");
         api.put("POST /media", "video/audio elements on the page with their subtitle tracks {count,media:[{src,duration,tracks:[{kind,lang,cues,text}]}]}");
         api.put("GET /uitree?limit=", "accessibility tree of the current window (needs the a11y service): what a human SEES, even for canvas/native dialogs");
-        api.put("POST /mcp", "MCP JSON-RPC 2.0 endpoint (same token). methods: initialize, tools/list, tools/call (45 tools including tv_notes, tv_files, tv_rss, tv_readlater, tv_monitor, tv_clipboard, tv_notify, tv_network, tv_webapp)");
+        api.put("POST /mcp", "MCP JSON-RPC 2.0 endpoint (same token). methods: initialize, tools/list, tools/call (54+ tools including tv_tg, tv_insta, tv_cache, tv_soul, tv_transfer, tv_stealth)");
+        api.put("GET|POST /cache", "{op?:'status|deltaSync|clear|config', channel?:'ig|tg|all'} Persistent Web Shell Cache & Delta Refresh");
         api.put("GET /stream?t=", "SSE stream of page events — hold it open instead of polling /events");
         api.put("GET|POST /soul", "read/patch Soul customization (barPosition, autoHideBars, toolbarButtons, menuOrder, hiddenMenuItems, gestures, floatingEnabled/Side/Action, speedDialCols/Bg/Wallpaper, webFont, darkContrast, blockedSelectors) + actions {toggleToolbar,moveToolbar,toggleMenu,moveMenu,addSelector,removeSelector,reset}");
         api.put("GET|POST /aihub", "filter/manage AI catalog & custom sites: {query,filter,limit} or action:'addCustom'|'updateCustom'|'deleteCustom'|'toggleFav'|'toggleEnabled'|'move'|'sync'|'open' (target:'tab'|'split')");

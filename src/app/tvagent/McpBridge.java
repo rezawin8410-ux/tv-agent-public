@@ -102,10 +102,17 @@ public class McpBridge {
                         .put("textZoom", prop("integer", "50-200"))
                         .put("split", prop("number", "0.15-0.85"))
                         .put("language", prop("string", "fa|en")), null));
-        a.put(tool("tv_soul", "Read or customize Soul Browser settings (barPosition, autoHideBars, toolbarButtons, menuOrder, hiddenMenuItems, gestures, floatingEnabled/Side/Action, speedDialCols/Bg/Wallpaper, webFont, darkContrast, blockedSelectors) or actions (toggleToolbar, toggleMenu, addSelector, removeSelector, reset).",
-                new JSONObject().put("barPosition", prop("string", "bottom|top"))
+        a.put(tool("tv_soul", "Read or customize Soul v5.0 settings (barPosition bottom|top|left|right|floating, topBarItems, toolbarButtons, menuLayout, menuItemSize, menuItemShape, menuItemDisplayType, menuAccentColor, barAccentColor, longPressAction, longPressDragEnabled, barLongPressAction) or moveAnyToBar.",
+                new JSONObject().put("barPosition", prop("string", "bottom|top|left|right|floating"))
+                        .put("menuItemSize", prop("string", "xs|sm|md|lg|xl"))
+                        .put("menuItemShape", prop("string", "pill|rounded|squircle|square|sharp"))
+                        .put("menuItemDisplayType", prop("string", "list|icon_label|icon_only|label_only|card"))
+                        .put("menuAccentColor", prop("string", "hex color e.g. #0A84FF"))
+                        .put("longPressAction", prop("string", "drag_reorder|open_settings|pin_top|pin_bottom|toggle_hide|quick_run"))
+                        .put("moveAnyToBar", prop("string", "menu/action key to move"))
+                        .put("targetBar", prop("string", "top|bottom|menu"))
                         .put("floatingEnabled", prop("boolean", "enable floating orb"))
-                        .put("speedDialCols", prop("integer", "3|4|5"))
+                        .put("speedDialCols", prop("integer", "2-8"))
                         .put("webFont", prop("string", "default|sans|serif|mono"))
                         .put("addSelector", prop("string", "CSS selector to hide"))
                         .put("removeSelector", prop("string", "CSS selector to restore"))
@@ -280,17 +287,27 @@ public class McpBridge {
                         .put("name", prop("string", "profile name"))
                         .put("id", prop("string", "session id"))
                         .put("url", prop("string", "target origin URL")), null));
-        a.put(tool("tv_tg", "Interact with Native Telegram Hub (Bot API verify/sync/send/chats + TDLib native status).",
-                new JSONObject().put("op", prop("string", "status|verify|sync|send|addChat|chats|messages|config"))
+        a.put(tool("tv_tg", "Interact with Telegraph / Native Telegram Hub (Ghost mode, categories, multi-account, forwardNoQuote, bookmarks, auto-reply, fullscreen, Bot API & TDLib).",
+                new JSONObject().put("op", prop("string", "status|verify|sync|send|forwardNoQuote|setGhost|setCategory|addAccount|switchAccount|bookmarkMsg|addChat|chats|messages|config"))
                         .put("chatId", prop("string", "chat id or @username"))
                         .put("text", prop("string", "message text"))
+                        .put("category", prop("string", "all|unread|personal|channels|groups|bots|favorites|hidden"))
+                        .put("ghostMode", prop("boolean", "anonymous ghost mode"))
                         .put("preferredMode", prop("string", "bot|tdlib|web")), null));
-        a.put(tool("tv_insta", "Control Instagram Lite app-shell mode, bottom tab, clean-feed, no-autoplay, and data saver.",
+        a.put(tool("tv_insta", "Control Instander Pro / Instagram Lite mode (fullscreen, ghostMode, storyNoSeen, dmNoSeen, hideTyping, cleanFeed, noAutoplay, dataSaver, copyHelper, hdDp, shellCache).",
                 new JSONObject().put("open", prop("boolean", "switch UI to instagram mode"))
                         .put("tab", prop("string", "feed|explore|reels|dm|saved"))
+                        .put("ghostMode", prop("boolean", "master ghost mode"))
+                        .put("fullscreen", prop("boolean", "true edge-to-edge fullscreen"))
                         .put("cleanFeed", prop("boolean", "hide sponsored/suggested cards"))
                         .put("noAutoplay", prop("boolean", "pause auto-playing video/reels"))
-                        .put("dataSaver", prop("boolean", "enable lighter data loading")), null));
+                        .put("dataSaver", prop("boolean", "enable lighter data loading"))
+                        .put("shellCache", prop("boolean", "persist web shell cache on disk")), null));
+        a.put(tool("tv_cache", "Inspect, delta-sync changed bundles only, or clear Persistent Web Shell Cache for Instagram & Telegram.",
+                new JSONObject().put("op", prop("string", "status|deltaSync|clear|config"))
+                        .put("channel", prop("string", "ig|tg|all"))
+                        .put("igShellCache", prop("boolean", "toggle IG persistent cache"))
+                        .put("tgShellCache", prop("boolean", "toggle TG persistent cache")), null));
         a.put(tool("tv_mcp_config", "Return ready-to-paste MCP server JSON config and CLI command.",
                 new JSONObject(), null));
         synchronized (ProTools.recipes) {
@@ -397,6 +414,7 @@ public class McpBridge {
         if (name.equals("tv_session")) return new String[]{ "/session", args.toString() };
         if (name.equals("tv_tg")) return new String[]{ "/tg", args.toString() };
         if (name.equals("tv_insta")) return new String[]{ "/insta", args.toString() };
+        if (name.equals("tv_cache")) return new String[]{ "/cache", args.toString() };
         if (name.equals("tv_mcp_config")) return new String[]{ "/mcp_config", args.toString() };
         if (name.startsWith("recipe_")) {
             try {
@@ -433,7 +451,7 @@ public class McpBridge {
                 caps.put("tools", new JSONObject().put("listChanged", false));
                 JSONObject info = new JSONObject();
                 info.put("name", "tv-agent");
-                info.put("version", "4.9");
+                info.put("version", "5.0");
                 JSONObject r = new JSONObject();
                 r.put("protocolVersion", PROTOCOL_VERSION);
                 r.put("capabilities", caps);

@@ -11,14 +11,18 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Soul Engine v4.8 — Unrestricted customizable layout, dock placement, display styles,
+ * Soul Engine v5.0 — Unrestricted customizable layout, Top/Bottom bar placement,
+ * item size/shape/display-type/color styling, long-press drag/actions,
  * unlimited toolbar/quick pins, gestures, Speed Dial density, typography, and CSS Element Blocker.
  */
 public class SoulEngine {
     public static final List<String> ALL_TOOLBAR_BUTTONS = Arrays.asList(
             "back", "forward", "reload", "home", "aihub", "tabs", "menu",
             "bookmark", "darkPage", "reader", "media", "cleanCopy",
-            "elementPicker", "recipes", "superHub", "translate", "split"
+            "elementPicker", "recipes", "superHub", "translate", "split",
+            "soulCustomizer", "stealthEngine", "telegramNative", "instagramLite",
+            "macrosVault", "xhrCapture", "splitPresets", "downloads", "bookmarks",
+            "history", "customCssJs", "siteShield", "elementBlocker", "userscripts", "tts", "perf"
     );
 
     public static final List<String> ALL_MENU_ITEMS = Arrays.asList(
@@ -48,6 +52,26 @@ public class SoulEngine {
             "sheet", "grid", "compact", "sidebar", "radial"
     };
 
+    public static final String[] ALL_ITEM_SIZES = new String[]{
+            "xs", "sm", "md", "lg", "xl"
+    };
+
+    public static final String[] ALL_ITEM_SHAPES = new String[]{
+            "pill", "rounded", "squircle", "square", "sharp"
+    };
+
+    public static final String[] ALL_DISPLAY_TYPES = new String[]{
+            "list", "icon_label", "icon_only", "label_only", "card"
+    };
+
+    public static final String[] ALL_LONG_PRESS_ACTIONS = new String[]{
+            "drag_reorder", "open_settings", "pin_top", "pin_bottom", "toggle_hide", "quick_run"
+    };
+
+    public static final String[] ALL_BAR_LONG_PRESS_ACTIONS = new String[]{
+            "open_settings", "drag_reorder", "remove"
+    };
+
     // Navigation & Unrestricted Dock Positioning + Menu Styles
     public static volatile String barPosition = "bottom"; // bottom | top | left | right | floating
     public static volatile int barX = 50; // free X percent when floating (0..100)
@@ -56,7 +80,18 @@ public class SoulEngine {
     public static volatile int menuColumns = 2; // 1..5
     public static volatile boolean autoHideBars = false;
     public static final List<String> toolbarButtons = new ArrayList<>();
+    public static final List<String> topBarItems = new ArrayList<>();
     public static final List<String> quickPins = new ArrayList<>();
+
+    // Visual styling (Size, Shape, Display Type, Color) + Long-Press Behavior
+    public static volatile String menuItemSize = "md"; // xs | sm | md | lg | xl
+    public static volatile String menuItemShape = "rounded"; // pill | rounded | squircle | square | sharp
+    public static volatile String menuItemDisplayType = "list"; // list | icon_label | icon_only | label_only | card
+    public static volatile String menuAccentColor = "#0A84FF";
+    public static volatile String barAccentColor = "";
+    public static volatile String longPressAction = "drag_reorder"; // drag_reorder | open_settings | pin_top | pin_bottom | toggle_hide | quick_run
+    public static volatile boolean longPressDragEnabled = true;
+    public static volatile String barLongPressAction = "drag_reorder"; // open_settings | drag_reorder | remove
 
     // Menu ordering and hidden items (unrestricted)
     public static final List<String> menuOrder = new ArrayList<>();
@@ -100,8 +135,18 @@ public class SoulEngine {
         autoHideBars = false;
         toolbarButtons.clear();
         toolbarButtons.addAll(Arrays.asList("back", "aihub", "tabs", "elementPicker", "menu"));
+        topBarItems.clear();
+        topBarItems.addAll(Arrays.asList("stealthEngine", "downloads"));
         quickPins.clear();
         quickPins.addAll(Arrays.asList("aiAsk", "recipes", "elementPicker", "splitPresets"));
+        menuItemSize = "md";
+        menuItemShape = "rounded";
+        menuItemDisplayType = "list";
+        menuAccentColor = "#0A84FF";
+        barAccentColor = "";
+        longPressAction = "drag_reorder";
+        longPressDragEnabled = true;
+        barLongPressAction = "drag_reorder";
         menuOrder.clear();
         menuOrder.addAll(ALL_MENU_ITEMS);
         hiddenMenuItems.clear();
@@ -134,7 +179,16 @@ public class SoulEngine {
             o.put("menuColumns", menuColumns);
             o.put("autoHideBars", autoHideBars);
             o.put("toolbarButtons", new JSONArray(toolbarButtons));
+            o.put("topBarItems", new JSONArray(topBarItems));
             o.put("quickPins", new JSONArray(quickPins));
+            o.put("menuItemSize", menuItemSize);
+            o.put("menuItemShape", menuItemShape);
+            o.put("menuItemDisplayType", menuItemDisplayType);
+            o.put("menuAccentColor", menuAccentColor);
+            o.put("barAccentColor", barAccentColor);
+            o.put("longPressAction", longPressAction);
+            o.put("longPressDragEnabled", longPressDragEnabled);
+            o.put("barLongPressAction", barLongPressAction);
             o.put("menuOrder", new JSONArray(menuOrder));
             o.put("hiddenMenuItems", new JSONArray(hiddenMenuItems));
             o.put("gestureLeft", gestureLeft);
@@ -171,15 +225,40 @@ public class SoulEngine {
 
         autoHideBars = o.optBoolean("autoHideBars", autoHideBars);
 
-        // Unrestricted toolbar buttons: allow any subset or all buttons
+        String ms = o.optString("menuItemSize", menuItemSize);
+        if (Arrays.asList(ALL_ITEM_SIZES).contains(ms)) menuItemSize = ms;
+        String msh = o.optString("menuItemShape", menuItemShape);
+        if (Arrays.asList(ALL_ITEM_SHAPES).contains(msh)) menuItemShape = msh;
+        String mdt = o.optString("menuItemDisplayType", menuItemDisplayType);
+        if (Arrays.asList(ALL_DISPLAY_TYPES).contains(mdt)) menuItemDisplayType = mdt;
+        menuAccentColor = o.optString("menuAccentColor", menuAccentColor);
+        barAccentColor = o.optString("barAccentColor", barAccentColor);
+
+        String lpa = o.optString("longPressAction", longPressAction);
+        if (Arrays.asList(ALL_LONG_PRESS_ACTIONS).contains(lpa)) longPressAction = lpa;
+        longPressDragEnabled = o.optBoolean("longPressDragEnabled", longPressDragEnabled);
+        String blpa = o.optString("barLongPressAction", barLongPressAction);
+        if (Arrays.asList(ALL_BAR_LONG_PRESS_ACTIONS).contains(blpa)) barLongPressAction = blpa;
+
+        // Unrestricted toolbar buttons: allow any valid item or subset
         JSONArray tb = o.optJSONArray("toolbarButtons");
         if (tb != null && tb.length() > 0) {
             toolbarButtons.clear();
             for (int i = 0; i < tb.length(); i++) {
-                String k = tb.optString(i, "");
+                String k = tb.optString(i, "").trim();
                 if (!k.isEmpty() && !toolbarButtons.contains(k)) toolbarButtons.add(k);
             }
             if (toolbarButtons.isEmpty()) toolbarButtons.addAll(Arrays.asList("back", "menu"));
+        }
+
+        // Unrestricted Top Bar items
+        JSONArray topArr = o.optJSONArray("topBarItems");
+        if (topArr != null) {
+            topBarItems.clear();
+            for (int i = 0; i < topArr.length(); i++) {
+                String k = topArr.optString(i, "").trim();
+                if (!k.isEmpty() && !topBarItems.contains(k)) topBarItems.add(k);
+            }
         }
 
         JSONArray qp = o.optJSONArray("quickPins");
@@ -253,14 +332,40 @@ public class SoulEngine {
         } catch (Exception ignored) { }
     }
 
-    /** Unrestricted toolbar button toggle (minimum 1 button to keep navigation accessible). */
+    /** Unrestricted toolbar button toggle (any menu item, section, or control allowed). */
     public static synchronized void toggleToolbarButton(String btnId) {
-        if (!ALL_TOOLBAR_BUTTONS.contains(btnId)) return;
-        if (toolbarButtons.contains(btnId)) {
-            if (toolbarButtons.size() > 1) toolbarButtons.remove(btnId);
+        if (btnId == null || btnId.trim().isEmpty()) return;
+        String clean = btnId.trim();
+        if (toolbarButtons.contains(clean)) {
+            if (toolbarButtons.size() > 1) toolbarButtons.remove(clean);
         } else {
-            toolbarButtons.add(btnId);
+            toolbarButtons.add(clean);
         }
+        save();
+    }
+
+    public static synchronized void toggleTopBarItem(String itemId) {
+        if (itemId == null || itemId.trim().isEmpty()) return;
+        String clean = itemId.trim();
+        if (topBarItems.contains(clean)) topBarItems.remove(clean);
+        else topBarItems.add(clean);
+        save();
+    }
+
+    public static synchronized void moveTopBarItem(String itemId, int delta) {
+        int idx = topBarItems.indexOf(itemId);
+        int target = idx + delta;
+        if (idx >= 0 && target >= 0 && target < topBarItems.size()) {
+            Collections.swap(topBarItems, idx, target);
+            save();
+        }
+    }
+
+    public static synchronized void moveTopBarItemToIndex(String itemId, int targetIdx) {
+        int idx = topBarItems.indexOf(itemId);
+        if (idx < 0 || targetIdx < 0 || targetIdx >= topBarItems.size() || idx == targetIdx) return;
+        String val = topBarItems.remove(idx);
+        topBarItems.add(targetIdx, val);
         save();
     }
 
@@ -271,6 +376,28 @@ public class SoulEngine {
             Collections.swap(toolbarButtons, idx, target);
             save();
         }
+    }
+
+    public static synchronized void moveToolbarButtonToIndex(String btnId, int targetIdx) {
+        int idx = toolbarButtons.indexOf(btnId);
+        if (idx < 0 || targetIdx < 0 || targetIdx >= toolbarButtons.size() || idx == targetIdx) return;
+        String val = toolbarButtons.remove(idx);
+        toolbarButtons.add(targetIdx, val);
+        save();
+    }
+
+    public static synchronized void moveAnyItemToBar(String itemId, String targetBar) {
+        if (itemId == null || itemId.trim().isEmpty()) return;
+        String clean = itemId.trim();
+        if ("top".equals(targetBar)) {
+            if (!topBarItems.contains(clean)) topBarItems.add(clean);
+        } else if ("bottom".equals(targetBar)) {
+            if (!toolbarButtons.contains(clean)) toolbarButtons.add(clean);
+        } else if ("menu".equals(targetBar)) {
+            hiddenMenuItems.remove(clean);
+            if (!menuOrder.contains(clean)) menuOrder.add(0, clean);
+        }
+        save();
     }
 
     public static synchronized void toggleQuickPin(String actionId) {
@@ -294,6 +421,14 @@ public class SoulEngine {
             Collections.swap(menuOrder, idx, target);
             save();
         }
+    }
+
+    public static synchronized void moveMenuItemToIndex(String key, int targetIdx) {
+        int idx = menuOrder.indexOf(key);
+        if (idx < 0 || targetIdx < 0 || targetIdx >= menuOrder.size() || idx == targetIdx) return;
+        String val = menuOrder.remove(idx);
+        menuOrder.add(targetIdx, val);
+        save();
     }
 
     public static synchronized void addBlockedSelector(String sel) {

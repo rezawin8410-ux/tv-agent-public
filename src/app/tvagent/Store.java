@@ -111,6 +111,8 @@ public class Store {
             final boolean cu = App.cleanUrls, tb = App.turboMode, pg = App.privacyGuard;
             final boolean lm = App.liteMode, hl = App.headlessLite;
             final boolean nc = App.netCapOn, icf = App.instaCleanFeed, ina = App.instaNoAutoplay, ids = App.instaDataSaver;
+            final boolean igm = App.instaGhostMode, iss = App.instaStoryNoSeen, idm = App.instaDmNoSeen, iht = App.instaHideTyping;
+            final boolean ifs = App.instaFullscreen, ich = App.instaCopyHelper, ihd = App.instaHdDp, idv = App.instaDevOptions, isc = App.instaShellCache;
             final int afs = App.autoFreezeSec;
             IO_EXEC.execute(() -> {
                 try {
@@ -135,6 +137,15 @@ public class Store {
                         .putBoolean("instaCleanFeed", icf)
                         .putBoolean("instaNoAutoplay", ina)
                         .putBoolean("instaDataSaver", ids)
+                        .putBoolean("instaGhostMode", igm)
+                        .putBoolean("instaStoryNoSeen", iss)
+                        .putBoolean("instaDmNoSeen", idm)
+                        .putBoolean("instaHideTyping", iht)
+                        .putBoolean("instaFullscreen", ifs)
+                        .putBoolean("instaCopyHelper", ich)
+                        .putBoolean("instaHdDp", ihd)
+                        .putBoolean("instaDevOptions", idv)
+                        .putBoolean("instaShellCache", isc)
                         .putInt("autoFreezeSec", afs)
                         .putString("customCss", cCss)
                         .putString("customJs", cJs)
@@ -170,6 +181,15 @@ public class Store {
             App.instaCleanFeed = App.prefs.getBoolean("instaCleanFeed", true);
             App.instaNoAutoplay = App.prefs.getBoolean("instaNoAutoplay", true);
             App.instaDataSaver = App.prefs.getBoolean("instaDataSaver", true);
+            App.instaGhostMode = App.prefs.getBoolean("instaGhostMode", true);
+            App.instaStoryNoSeen = App.prefs.getBoolean("instaStoryNoSeen", true);
+            App.instaDmNoSeen = App.prefs.getBoolean("instaDmNoSeen", true);
+            App.instaHideTyping = App.prefs.getBoolean("instaHideTyping", true);
+            App.instaFullscreen = App.prefs.getBoolean("instaFullscreen", true);
+            App.instaCopyHelper = App.prefs.getBoolean("instaCopyHelper", true);
+            App.instaHdDp = App.prefs.getBoolean("instaHdDp", true);
+            App.instaDevOptions = App.prefs.getBoolean("instaDevOptions", false);
+            App.instaShellCache = App.prefs.getBoolean("instaShellCache", true);
             App.autoFreezeSec = App.prefs.getInt("autoFreezeSec", App.lowRamDevice ? 120 : 180);
             App.customCss = App.prefs.getString("customCss", "");
             App.customJs = App.prefs.getString("customJs", "");

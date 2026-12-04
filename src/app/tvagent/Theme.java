@@ -320,6 +320,75 @@ public class Theme {
         return h;
     }
 
+    /** Header with an inline compact action pill at the top-right (e.g. mini Customizer button on Menu). */
+    public static LinearLayout headerWithAction(Context c, String title, int iconRes,
+                                                String miniLabel, View.OnClickListener miniClick,
+                                                View.OnClickListener close) {
+        LinearLayout h = new LinearLayout(c);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        h.setPadding(dp(c, 10), dp(c, 4), dp(c, 4), dp(c, 10));
+        if (iconRes != 0) {
+            ImageView i = new ImageView(c);
+            i.setImageResource(iconRes);
+            i.setColorFilter(ACCENT);
+            int b = dp(c, 22);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(b, b);
+            p.rightMargin = dp(c, 10);
+            i.setLayoutParams(p);
+            h.addView(i);
+        }
+        TextView t = text(c, title, TEXT, 16f);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setSingleLine(true);
+        h.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (miniClick != null && miniLabel != null && !miniLabel.isEmpty()) {
+            TextView mb = text(c, "⚙ " + miniLabel, ACCENT, 11f);
+            mb.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            mb.setSingleLine(true);
+            mb.setClickable(true);
+            mb.setFocusable(true);
+            pad(mb, dp(c, 10), dp(c, 5), dp(c, 10), dp(c, 5));
+            mb.setBackground(pressable(card(ACCENT_SOFT, BORDER_SUBTLE, 14, c)));
+            springTouch(mb);
+            mb.setOnClickListener(miniClick);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            mlp.rightMargin = dp(c, 6);
+            h.addView(mb, mlp);
+        }
+        if (close != null) {
+            ImageView x = new ImageView(c);
+            x.setImageResource(R.drawable.ic_close);
+            x.setColorFilter(MUTED);
+            x.setClickable(true);
+            x.setContentDescription(L10n.tr("close"));
+            pad(x, dp(c, 10), dp(c, 10), dp(c, 10), dp(c, 10));
+            x.setBackground(pressable(fill(SURFACE2, 18, c)));
+            springTouch(x);
+            x.setOnClickListener(close);
+            h.addView(x, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
+        }
+        return h;
+    }
+
+    public static int parseColorSafe(String hex, int fallback) {
+        if (hex == null || hex.trim().isEmpty()) return fallback;
+        try {
+            return Color.parseColor(hex.trim());
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    public static float menuRadiusForShape(String shape) {
+        if ("pill".equals(shape)) return 28f;
+        if ("squircle".equals(shape)) return 20f;
+        if ("square".equals(shape)) return 6f;
+        if ("sharp".equals(shape)) return 0f;
+        return 14f; // rounded
+    }
+
     public static View rule(Context c) {
         View v = new View(c);
         v.setBackgroundColor(BORDER_SUBTLE);

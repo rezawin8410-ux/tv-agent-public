@@ -91,6 +91,9 @@ public class MainActivity extends Activity {
     public volatile boolean ttsActive = false;
     public volatile boolean autoScrollActive = false;
     public volatile boolean challengeDetected = false;
+    private String draggingMenuKey = "";
+    private String draggingBarKey = "";
+    private String draggingBarSource = "";
 
     private static final java.util.HashSet<String> TRACKER_HOSTS = new java.util.HashSet<>(
         java.util.Arrays.asList(
@@ -426,12 +429,29 @@ public class MainActivity extends Activity {
         telegramBox.setVisibility(tg ? View.VISIBLE : View.GONE);
         instaBox.setVisibility(ig ? View.VISIBLE : View.GONE);
         tabsBtn.setVisibility((aihub || tg) ? View.GONE : View.VISIBLE);
+        syncFullscreenBars(tg, ig);
         updateBar();
+    }
+
+    private void syncFullscreenBars(boolean tg, boolean ig) {
+        boolean hideChrome = (tg && TelegramHub.tgFullscreen) || (ig && App.instaFullscreen);
+        if (islandBar != null) islandBar.setVisibility(hideChrome ? View.GONE : View.VISIBLE);
+        if (bar != null) bar.setVisibility(hideChrome ? View.GONE : View.VISIBLE);
+        if (floatingOrb != null) floatingOrb.setVisibility(hideChrome ? View.GONE : View.VISIBLE);
+        try {
+            if (hideChrome) {
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private WebView currentWeb() {
         if ("browser".equals(App.mode)) { Tab t = App.activeTab(); return t != null ? t.wv : null; }
         if ("instagram".equals(App.mode)) return App.instaPane.wv;
+        if ("telegram".equals(App.mode) && "web".equals(TelegramHub.preferredMode)) return App.tgWebPane.wv;
         return App.focused().wv;
     }
 
@@ -495,6 +515,29 @@ public class MainActivity extends Activity {
         }
 
         chipsBox.removeAllViews();
+        int topTint = Theme.parseColorSafe(SoulEngine.barAccentColor, Theme.ACCENT);
+        float topRadius = Theme.menuRadiusForShape(SoulEngine.menuItemShape);
+        for (final String topId : new ArrayList<>(SoulEngine.topBarItems)) {
+            boolean isDragSrc = topId.equals(draggingBarKey) && "top".equals(draggingBarSource);
+            String label = labelForSoulKey(topId);
+            if ("icon_only".equals(SoulEngine.menuItemDisplayType)) label = shortBadgeForKey(topId);
+            TextView tc = Theme.chip(this, (isDragSrc ? "⇄ " : "") + label,
+                    isDragSrc ? Color.WHITE : topTint,
+                    isDragSrc ? Theme.ACCENT : Theme.SURFACE2, v -> {
+                        if (!draggingBarKey.isEmpty() && "top".equals(draggingBarSource)) {
+                            int targetIdx = SoulEngine.topBarItems.indexOf(topId);
+                            SoulEngine.moveTopBarItemToIndex(draggingBarKey, targetIdx);
+                            draggingBarKey = "";
+                            draggingBarSource = "";
+                            updateBar();
+                        } else {
+                            execSoulAction(topId);
+                        }
+                    });
+            tc.setBackground(Theme.pressable(Theme.card(isDragSrc ? Theme.ACCENT : Theme.SURFACE2, Theme.BORDER_SUBTLE, topRadius, this)));
+            tc.setOnLongClickListener(v -> { handleBarLongPress(topId, "top"); return true; });
+            addSafely(chipsBox, tc);
+        }
         setChip(L10n.tr(a ? "chip_touch_on" : "chip_touch_off"), a ? Theme.SUCCESS : Theme.WARN, Theme.SURFACE2);
         setChip(L10n.tr(App.bridgeEnabled ? "chip_agent_on" : "chip_agent_off"),
                 App.bridgeEnabled ? Theme.SUCCESS : Theme.DANGER, Theme.SURFACE2);
@@ -511,13 +554,13 @@ public class MainActivity extends Activity {
             setChip(String.valueOf(AiHub.cachedCount()), Theme.ACCENT, Theme.SURFACE2);
             lockIcon.setColorFilter(Theme.ACCENT);
         } else if ("telegram".equals(App.mode)) {
-            if (!addr.hasFocus()) addr.setText("tg://native/" + TelegramHub.preferredMode);
-            setChip(TelegramHub.tdlibLoaded ? "TDLib" : "BotAPI", Theme.ACCENT, Theme.SURFACE2);
+            if (!addr.hasFocus()) addr.setText("tg://telegraph/" + TelegramHub.preferredMode);
+            setChip(TelegramHub.ghostMode ? "👻 Ghost" : "Telegraph", TelegramHub.ghostMode ? Theme.WARN : Theme.ACCENT, Theme.SURFACE2);
             lockIcon.setColorFilter(Theme.SUCCESS);
         } else if ("instagram".equals(App.mode)) {
             String iu = App.instaPane.wv != null && App.instaPane.wv.getUrl() != null ? App.instaPane.wv.getUrl() : "https://www.instagram.com/";
             if (!addr.hasFocus() && !iu.equals(addr.getText().toString())) addr.setText(iu);
-            setChip("IG Lite", Theme.WARN, Theme.SURFACE2);
+            setChip(App.instaGhostMode ? "👻 Instander" : "Instander", Theme.WARN, Theme.SURFACE2);
             lockIcon.setColorFilter(Theme.SUCCESS);
         } else {
             Pane f = App.focused();
@@ -892,7 +935,10 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setGeolocationEnabled(true);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setCacheMode((("tgweb".equals(o.label()) && TelegramHub.shellCacheEnabled)
+                || ("instagram".equals(o.label()) && App.instaShellCache))
+                ? WebSettings.LOAD_CACHE_ELSE_NETWORK
+                : WebSettings.LOAD_DEFAULT);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setTextZoom(App.textZoom);
         s.setUserAgentString(buildUa(baseUa, desktop));
@@ -1086,6 +1132,11 @@ public class MainActivity extends Activity {
                 }
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                String lbl = o.label();
+                if ("tgweb".equals(lbl) || "instagram".equals(lbl)) {
+                    WebResourceResponse cachedOrGhost = WebShellCache.interceptCached(MainActivity.this, req, "tgweb".equals(lbl) ? "tg" : "ig");
+                    if (cachedOrGhost != null) return cachedOrGhost;
+                }
                 String host = req.getUrl().getHost();
                 if (!App.turboMode || req.isForMainFrame()) {
                     App.req(req.getMethod() + " " + (host == null ? "?" : host) + " " + req.getUrl().getPath()
@@ -1137,6 +1188,9 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (pageStartMs > 0) App.lastPageLoadMs = Math.max(1L, System.currentTimeMillis() - pageStartMs);
                 injectAgent(view);
+                if ("tgweb".equals(o.label())) {
+                    try { view.evaluateJavascript(TelegramHub.buildTelegraphWebJs(), null); } catch (Throwable ignored) {}
+                }
                 replaySavedHighlights(view, url);
                 if (o.desktop()) view.evaluateJavascript("TW.setViewport(" + App.desktopWidth + ")", null);
                 else view.evaluateJavascript("if(window.__twVpObs)TW.setViewport(0)", null);
@@ -1514,6 +1568,14 @@ public class MainActivity extends Activity {
                         }
                     }
                 }
+                if (level >= TRIM_MEMORY_COMPLETE) {
+                    if (!"telegram".equals(App.mode) && App.tgWebPane.wv != null) {
+                        App.tgWebPane.wv.destroy(); App.tgWebPane.wv = null;
+                    }
+                    if (!"instagram".equals(App.mode) && App.instaPane.wv != null) {
+                        App.instaPane.wv.destroy(); App.instaPane.wv = null;
+                    }
+                }
             } else {
                 long now = System.currentTimeMillis();
                 synchronized (App.tabs) {
@@ -1688,20 +1750,161 @@ public class MainActivity extends Activity {
     }
 
     private void addTiles(LinearLayout body, java.util.ArrayList<Item> items) {
+        addTilesStyled(body, items, Theme.parseColorSafe(SoulEngine.menuAccentColor, Theme.ACCENT),
+                Theme.menuRadiusForShape(SoulEngine.menuItemShape), SoulEngine.menuItemSize, SoulEngine.menuItemDisplayType);
+    }
+
+    private void addTilesStyled(LinearLayout body, java.util.ArrayList<Item> items,
+                                int accentColor, float shapeRadius, String itemSize, String displayType) {
+        int padV = "xs".equals(itemSize) ? dp(6) : ("sm".equals(itemSize) ? dp(8) : ("lg".equals(itemSize) ? dp(14) : ("xl".equals(itemSize) ? dp(18) : dp(11))));
+        float titleSp = "xs".equals(itemSize) ? 12f : ("sm".equals(itemSize) ? 13f : ("lg".equals(itemSize) ? 15f : ("xl".equals(itemSize) ? 16.5f : 14f)));
+        int iconBox = "xs".equals(itemSize) ? dp(26) : ("sm".equals(itemSize) ? dp(30) : ("lg".equals(itemSize) ? dp(38) : ("xl".equals(itemSize) ? dp(42) : dp(34))));
+        int fillBg = Theme.SURFACE2;
+
+        if ("card".equals(displayType) || "icon_label".equals(displayType) || "icon_only".equals(displayType)) {
+            int cols = "icon_only".equals(displayType) ? Math.max(3, SoulEngine.menuColumns) : Math.max(2, SoulEngine.menuColumns);
+            for (int i = 0; i < items.size(); i += cols) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int c = 0; c < cols; c++) {
+                    int idx = i + c;
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    clp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                    if (idx < items.size()) {
+                        final Item it = items.get(idx);
+                        boolean isDrag = it.key != null && it.key.equals(draggingMenuKey);
+                        LinearLayout card = new LinearLayout(this);
+                        card.setOrientation(LinearLayout.VERTICAL);
+                        card.setGravity(Gravity.CENTER);
+                        card.setClickable(true);
+                        card.setFocusable(true);
+                        Theme.pad(card, dp(6), padV, dp(6), padV);
+                        card.setBackground(Theme.pressable(Theme.card(isDrag ? accentColor : fillBg,
+                                isDrag ? Theme.TEXT : Theme.BORDER_SUBTLE, shapeRadius, this)));
+                        Theme.springTouch(card);
+
+                        ImageView ic = new ImageView(this);
+                        ic.setImageResource(it.icon);
+                        ic.setColorFilter(isDrag ? Color.WHITE : accentColor);
+                        ic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                        addSafely(card, ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+                        if (!"icon_only".equals(displayType)) {
+                            TextView tv = Theme.text(this, it.title, isDrag ? Color.WHITE : Theme.TEXT, Math.max(10f, titleSp - 2.5f));
+                            tv.setGravity(Gravity.CENTER);
+                            tv.setSingleLine(true);
+                            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            tlp.topMargin = dp(4);
+                            addSafely(card, tv, tlp);
+                        }
+                        if ("card".equals(displayType) && it.sub != null && !it.sub.isEmpty()) {
+                            TextView sub = Theme.text(this, it.sub, isDrag ? Color.WHITE : Theme.MUTED, 9.5f);
+                            sub.setGravity(Gravity.CENTER);
+                            sub.setSingleLine(true);
+                            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                            addSafely(card, sub);
+                        }
+                        card.setOnClickListener(v -> {
+                            if (!draggingMenuKey.isEmpty()) {
+                                int dst = SoulEngine.menuOrder.indexOf(it.key);
+                                if (dst >= 0) SoulEngine.moveMenuItemToIndex(draggingMenuKey, dst);
+                                draggingMenuKey = "";
+                                showMenu();
+                                return;
+                            }
+                            dismissSheet();
+                            if (it.act != null) it.act.run();
+                        });
+                        card.setOnLongClickListener(v -> {
+                            handleMenuItemLongPress(it);
+                            return true;
+                        });
+                        addSafely(row, card, clp);
+                    } else {
+                        addSafely(row, new View(this), clp);
+                    }
+                }
+                addSafely(body, row);
+            }
+            return;
+        }
+
         for (final Item it : items) {
-            LinearLayout t = Theme.tileWithGear(this, it.icon, it.title, it.sub, Theme.ACCENT,
-                v -> {
-                    dismissSheet();
-                    if (it.act != null) it.act.run();
-                },
-                v -> {
-                    dismissSheet();
-                    openSectionSettings(it.key);
-                });
+            boolean isDrag = it.key != null && it.key.equals(draggingMenuKey);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setClickable(true);
+            row.setFocusable(true);
+            Theme.pad(row, dp(12), padV, dp(10), padV);
+            row.setBackground(Theme.pressable(Theme.card(isDrag ? accentColor : fillBg,
+                    isDrag ? Theme.TEXT : Theme.BORDER_SUBTLE, shapeRadius, this)));
+            Theme.springTouch(row);
+
+            if (!"label_only".equals(displayType)) {
+                LinearLayout icBox = new LinearLayout(this);
+                icBox.setGravity(Gravity.CENTER);
+                icBox.setBackground(Theme.fill(((isDrag ? Color.WHITE : accentColor) & 0x00FFFFFF) | 0x22000000,
+                        Math.max(4f, shapeRadius * 0.7f), this));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(iconBox, iconBox);
+                blp.rightMargin = dp(12);
+                ImageView ic = new ImageView(this);
+                ic.setImageResource(it.icon);
+                ic.setColorFilter(isDrag ? Color.WHITE : accentColor);
+                ic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                icBox.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+                row.addView(icBox, blp);
+            }
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView t1 = Theme.text(this, (isDrag ? "⇄ " : "") + it.title, isDrag ? Color.WHITE : Theme.TEXT, titleSp);
+            t1.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            t1.setSingleLine(true);
+            t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            col.addView(t1);
+            if (!"label_only".equals(displayType) && it.sub != null && !it.sub.isEmpty()) {
+                TextView t2 = Theme.text(this, it.sub, isDrag ? Color.WHITE : Theme.MUTED, 11f);
+                t2.setSingleLine(true);
+                t2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                col.addView(t2);
+            }
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            ImageView gear = new ImageView(this);
+            gear.setImageResource(R.drawable.ic_sliders);
+            gear.setColorFilter(isDrag ? Color.WHITE : Theme.MUTED);
+            gear.setContentDescription(L10n.tr("settings"));
+            gear.setClickable(true);
+            Theme.pad(gear, dp(8), dp(8), dp(8), dp(8));
+            gear.setBackground(Theme.pressable(Theme.fill(0, 16, this)));
+            gear.setOnClickListener(v -> {
+                dismissSheet();
+                openSectionSettings(it.key);
+            });
+            row.addView(gear, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+            row.setOnClickListener(v -> {
+                if (!draggingMenuKey.isEmpty()) {
+                    int dst = SoulEngine.menuOrder.indexOf(it.key);
+                    if (dst >= 0) SoulEngine.moveMenuItemToIndex(draggingMenuKey, dst);
+                    draggingMenuKey = "";
+                    showMenu();
+                    return;
+                }
+                dismissSheet();
+                if (it.act != null) it.act.run();
+            });
+            row.setOnLongClickListener(v -> {
+                handleMenuItemLongPress(it);
+                return true;
+            });
+
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(dp(4), 0, dp(4), dp(6));
-            addSafely(body, t, lp);
+            addSafely(body, row, lp);
         }
     }
 
@@ -1712,17 +1915,128 @@ public class MainActivity extends Activity {
         sheetDlg = null;
     }
 
+    private void handleMenuItemLongPress(final Item it) {
+        if (it == null) return;
+        String key = it.key == null ? "" : it.key;
+        String act = SoulEngine.longPressAction;
+        if ("drag_reorder".equals(act) && SoulEngine.longPressDragEnabled && !key.isEmpty()) {
+            draggingMenuKey = key;
+            Toast.makeText(this, L10n.tr("long_press_drag_hint"), Toast.LENGTH_SHORT).show();
+            showMenu();
+        } else if ("open_settings".equals(act)) {
+            dismissSheet();
+            openSectionSettings(key);
+        } else if ("pin_top".equals(act) && !key.isEmpty()) {
+            SoulEngine.moveAnyItemToBar(key, "top");
+            updateBar();
+            Toast.makeText(this, L10n.tr("pin_top_bar") + " ✓", Toast.LENGTH_SHORT).show();
+        } else if ("pin_bottom".equals(act) && !key.isEmpty()) {
+            SoulEngine.moveAnyItemToBar(key, "bottom");
+            rebuildDockLayout();
+            Toast.makeText(this, L10n.tr("pin_bottom_bar") + " ✓", Toast.LENGTH_SHORT).show();
+        } else if ("toggle_hide".equals(act) && !key.isEmpty()) {
+            SoulEngine.toggleHiddenMenuItem(key);
+            showMenu();
+        } else if ("quick_run".equals(act) && it.act != null) {
+            dismissSheet();
+            it.act.run();
+        } else {
+            menuItemActionPickerDialog(it);
+        }
+    }
+
+    private void menuItemActionPickerDialog(final Item it) {
+        final String key = it.key == null ? "settings" : it.key;
+        LinearLayout l = dialogList();
+        addRow(l, rowX("⇄ " + L10n.tr("move_up") + " / Drag", L10n.tr("long_press_drag_hint"), "↑", Theme.ACCENT, v -> {
+            draggingMenuKey = key;
+            dismissSheet();
+            showMenu();
+        }, null));
+        addRow(l, rowX(L10n.tr("pin_top_bar"), SoulEngine.topBarItems.contains(key) ? "Remove" : "Pin Top", "▲", Theme.SUCCESS, v -> {
+            SoulEngine.toggleTopBarItem(key);
+            updateBar();
+            dismissSheet();
+        }, null));
+        addRow(l, rowX(L10n.tr("pin_bottom_bar"), SoulEngine.toolbarButtons.contains(key) ? "Remove" : "Pin Bottom", "▼", Theme.ACCENT, v -> {
+            SoulEngine.toggleToolbarButton(key);
+            rebuildDockLayout();
+            dismissSheet();
+        }, null));
+        addRow(l, rowX(L10n.tr("section_settings"), key, "⚙", Theme.TEXT, v -> {
+            dismissSheet();
+            openSectionSettings(key);
+        }, null));
+        if (SoulEngine.menuOrder.contains(key)) {
+            addRow(l, rowX(SoulEngine.hiddenMenuItems.contains(key) ? "Show in Menu" : "Hide from Menu", key, "👁", Theme.WARN, v -> {
+                SoulEngine.toggleHiddenMenuItem(key);
+                dismissSheet();
+                showMenu();
+            }, null));
+        }
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, it.title, it.icon, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        cardDialog(body);
+    }
+
     private void showSheet(String title, int titleIcon, java.util.ArrayList<Item> items,
                            java.util.ArrayList<Item> footer) {
+        showSheetStyled(title, titleIcon, items, footer, false);
+    }
+
+    private void showSheetStyled(String title, int titleIcon, java.util.ArrayList<Item> items,
+                                 java.util.ArrayList<Item> footer, boolean isMainMenu) {
         dismissSheet();
         LinearLayout body = Theme.sheet(this);
-        addSafely(body, Theme.header(this, title, titleIcon, v -> dismissSheet()));
+        if (isMainMenu) {
+            addSafely(body, Theme.headerWithAction(this, title, titleIcon,
+                    L10n.tr("customize_short"), v -> { dismissSheet(); soulCustomizerDialog(); },
+                    v -> dismissSheet()));
+        } else {
+            addSafely(body, Theme.header(this, title, titleIcon, v -> dismissSheet()));
+        }
+
+        if (isMainMenu && !draggingMenuKey.isEmpty()) {
+            LinearLayout dragBar = new LinearLayout(this);
+            dragBar.setOrientation(LinearLayout.HORIZONTAL);
+            dragBar.setGravity(Gravity.CENTER_VERTICAL);
+            dragBar.setBackground(Theme.card(Theme.ACCENT_SOFT, Theme.ACCENT, 12, this));
+            Theme.pad(dragBar, dp(10), dp(6), dp(8), dp(6));
+            TextView dt = Theme.text(this, "⇄ Moving: " + labelForSoulKey(draggingMenuKey) + " (tap target)", Theme.ACCENT, 11f);
+            addSafely(dragBar, dt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addSafely(dragBar, Theme.chip(this, "▲ Top", Color.WHITE, Theme.ACCENT, v -> {
+                SoulEngine.moveAnyItemToBar(draggingMenuKey, "top");
+                draggingMenuKey = "";
+                updateBar();
+                showMenu();
+            }));
+            addSafely(dragBar, Theme.chip(this, "▼ Bot", Color.WHITE, Theme.SUCCESS, v -> {
+                SoulEngine.moveAnyItemToBar(draggingMenuKey, "bottom");
+                draggingMenuKey = "";
+                rebuildDockLayout();
+                showMenu();
+            }));
+            addSafely(dragBar, Theme.chip(this, "✕", Theme.MUTED, Theme.SURFACE2, v -> {
+                draggingMenuKey = "";
+                showMenu();
+            }));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.setMargins(dp(4), 0, dp(4), dp(6));
+            addSafely(body, dragBar, dlp);
+        }
+
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
 
         String layout = SoulEngine.menuLayout;
-        if ("grid".equals(layout) || "radial".equals(layout)) {
+        int accent = Theme.parseColorSafe(SoulEngine.menuAccentColor, Theme.ACCENT);
+        float shapeR = Theme.menuRadiusForShape(SoulEngine.menuItemShape);
+
+        if (isMainMenu && ("grid".equals(layout) || "radial".equals(layout))) {
+            addTilesStyled(list, items, accent, shapeR, SoulEngine.menuItemSize, "card");
+        } else if ("grid".equals(layout) || "radial".equals(layout)) {
             int cols = Math.max(1, Math.min(5, SoulEngine.menuColumns));
             for (int i = 0; i < items.size(); i += cols) {
                 LinearLayout row = new LinearLayout(this);
@@ -1737,9 +2051,9 @@ public class MainActivity extends Activity {
                             dismissSheet();
                             if (it.act != null) it.act.run();
                         });
+                        cell.setBackground(Theme.pressable(Theme.card(Theme.SURFACE2, Theme.BORDER_SUBTLE, shapeR, this)));
                         cell.setOnLongClickListener(v -> {
-                            dismissSheet();
-                            openSectionSettings(it.key);
+                            handleMenuItemLongPress(it);
                             return true;
                         });
                         cell.setTextSize("radial".equals(layout) ? 10.5f : 11f);
@@ -1753,17 +2067,22 @@ public class MainActivity extends Activity {
             }
         } else if ("compact".equals(layout)) {
             for (final Item it : items) {
-                LinearLayout r = rowX(it.title, it.sub == null ? "" : it.sub, "⚙", Theme.ACCENT, v -> {
+                LinearLayout r = rowX(it.title, it.sub == null ? "" : it.sub, "⚙", accent, v -> {
                     dismissSheet();
                     if (it.act != null) it.act.run();
                 }, v -> {
                     dismissSheet();
                     openSectionSettings(it.key);
                 });
+                r.setOnLongClickListener(v -> {
+                    handleMenuItemLongPress(it);
+                    return true;
+                });
                 addRow(list, r);
             }
         } else {
-            addTiles(list, items);
+            addTilesStyled(list, items, accent, shapeR, SoulEngine.menuItemSize,
+                    isMainMenu ? SoulEngine.menuItemDisplayType : "list");
         }
 
         addSafely(sv, list);
@@ -1788,13 +2107,17 @@ public class MainActivity extends Activity {
         if ("soulCustomizer".equals(key)) {
             items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
         } else if ("stealthEngine".equals(key)) {
-            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealthEngine"));
         } else if ("telegramNative".equals(key)) {
-            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"), L10n.tr("tg_sub"), () -> setMode("telegram")).withKey("telegram"));
+            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"),
+                    (TelegramHub.ghostMode ? "👻 Ghost · " : "") + (TelegramHub.tgFullscreen ? "⛶ Fullscreen · " : "") + TelegramHub.preferredMode.toUpperCase(java.util.Locale.US),
+                    () -> setMode("telegram")).withKey("telegramNative"));
         } else if ("instagramLite".equals(key)) {
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"), L10n.tr("ig_sub"), () -> setMode("instagram")).withKey("instagram"));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"),
+                    (App.instaGhostMode ? "👻 Instander Ghost · " : "") + (App.instaFullscreen ? "⛶ Fullscreen" : L10n.tr("ig_sub")),
+                    () -> setMode("instagram")).withKey("instagramLite"));
         } else if ("macrosVault".equals(key)) {
-            items.add(new Item(R.drawable.ic_sliders, L10n.tr("macros_vault"), ProTools.macros.size() + " macros · " + ProTools.sessions.size() + " sessions", () -> macrosVaultDialog("macros")).withKey("macros"));
+            items.add(new Item(R.drawable.ic_sliders, L10n.tr("macros_vault"), ProTools.macros.size() + " macros · " + ProTools.sessions.size() + " sessions", () -> macrosVaultDialog("macros")).withKey("macrosVault"));
         } else if ("elementPicker".equals(key)) {
             items.add(new Item(R.drawable.ic_search, L10n.tr("element_picker"), L10n.tr("pick_hint"), this::startElementPicker).withKey("elementPicker"));
         } else if ("recipes".equals(key)) {
@@ -1830,7 +2153,7 @@ public class MainActivity extends Activity {
         } else if ("elementBlocker".equals(key)) {
             items.add(new Item(R.drawable.ic_shield, L10n.tr("element_blocker"), SoulEngine.blockedSelectors.size() + " rules", this::elementBlockerDialog).withKey("elementBlocker"));
         } else if ("cleanCopy".equals(key)) {
-            items.add(new Item(R.drawable.ic_copy, L10n.tr("clean_copy_url"), null, this::copyUrl).withKey("siteShield"));
+            items.add(new Item(R.drawable.ic_copy, L10n.tr("clean_copy_url"), null, this::copyUrl).withKey("cleanCopy"));
         } else if ("userscripts".equals(key)) {
             items.add(new Item(R.drawable.ic_sliders, L10n.tr("userscripts"), App.userScripts.size() + " scripts", this::userscriptsDialog).withKey("userscripts"));
         } else if ("tts".equals(key)) {
@@ -1850,7 +2173,7 @@ public class MainActivity extends Activity {
             items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
             items.add(new Item(R.drawable.ic_plus, L10n.tr("add_custom_ai"), null, this::addCustomAiDialog).withKey("aiAsk"));
             items.add(new Item(R.drawable.ic_plus, L10n.tr("new_tab"), null, () -> { setMode("browser"); newTab("", false); }).withKey("tabs"));
-            items.add(new Item(R.drawable.ic_eyeoff, L10n.tr("new_incognito"), L10n.tr("incognito_note"), () -> { setMode("browser"); newTab("", true); }).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_eyeoff, L10n.tr("new_incognito"), L10n.tr("incognito_note"), () -> { setMode("browser"); newTab("", true); }).withKey("stealthEngine"));
             items.add(new Item(R.drawable.ic_tabs, L10n.tr("tabs"), String.valueOf(App.tabs.size()), this::tabSwitcher).withKey("tabs"));
             items.add(new Item(R.drawable.ic_search, L10n.tr("find_page"), null, this::findDialog).withKey("readerMode"));
             items.add(new Item(R.drawable.ic_pin, L10n.tr("auto_scroll"), autoScrollActive ? L10n.tr("state_on") : L10n.tr("state_off"), () -> toggleAutoScroll(2)).withKey("tts"));
@@ -1864,7 +2187,7 @@ public class MainActivity extends Activity {
             items.add(new Item(R.drawable.ic_globe, L10n.tr("default_browser"), L10n.tr("default_browser_sub"), this::openDefaultBrowserSettings).withKey("settings"));
             items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog).withKey("settings"));
             items.add(new Item(R.drawable.ic_layout, L10n.tr("to_split"), null, () -> setMode("split")).withKey("splitPresets"));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealthEngine"));
             items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port + (App.bridgePaired ? " ✓" : ""), this::agentConnectDialog).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_power, L10n.tr(App.bridgeEnabled ? "bridge_off" : "bridge_on"),
@@ -1873,9 +2196,9 @@ public class MainActivity extends Activity {
                     L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect"));
         } else {
             items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("soul_sub"), this::soulCustomizerDialog).withKey("soulCustomizer"));
-            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealth"));
-            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"), L10n.tr("tg_sub"), () -> setMode("telegram")).withKey("telegram"));
-            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"), L10n.tr("ig_sub"), () -> setMode("instagram")).withKey("instagram"));
+            items.add(new Item(R.drawable.ic_shield, L10n.tr("stealth_engine"), L10n.tr("stealth_sub"), this::stealthDialog).withKey("stealthEngine"));
+            items.add(new Item(R.drawable.ic_share, L10n.tr("tg_native"), L10n.tr("tg_sub"), () -> setMode("telegram")).withKey("telegramNative"));
+            items.add(new Item(R.drawable.ic_bolt, L10n.tr("ig_lite"), L10n.tr("ig_sub"), () -> setMode("instagram")).withKey("instagramLite"));
             items.add(new Item(R.drawable.ic_bolt, L10n.tr("ai_hub"), L10n.tr("ai_hub_sub"), this::openAiHub).withKey("aiAsk"));
             items.add(new Item(R.drawable.ic_chart, L10n.tr("chart"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/chart/")).withKey("splitPresets"));
             items.add(new Item(R.drawable.ic_search, L10n.tr("screener"), null, () -> App.top.wv.loadUrl("https://www.tradingview.com/screener/")).withKey("splitPresets"));
@@ -1898,7 +2221,7 @@ public class MainActivity extends Activity {
             items.add(new Item(R.drawable.ic_download, L10n.tr("downloads"), TransferEngine.defaultThreads + "x Turbo", this::downloadsDialog).withKey("downloads"));
             items.add(new Item(R.drawable.ic_sliders, L10n.tr("settings"), null, this::settingsDialog).withKey("settings"));
             items.add(new Item(R.drawable.ic_globe, L10n.tr("to_browser"), null, () -> setMode("browser")).withKey("tabs"));
-            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealth"));
+            items.add(new Item(R.drawable.ic_globe, L10n.tr("a11y"), AgentA11y.ready() ? L10n.tr("state_on") : L10n.tr("state_off"), this::openA11y).withKey("stealthEngine"));
             items.add(new Item(R.drawable.ic_bolt, L10n.tr("agent_connect"), ":" + App.port, this::agentConnectDialog).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_info, L10n.tr("bridge_info"), null, this::bridgeInfo).withKey("agentConnect"));
             items.add(new Item(R.drawable.ic_power, L10n.tr(App.bridgeEnabled ? "bridge_off" : "bridge_on"),
@@ -1906,7 +2229,7 @@ public class MainActivity extends Activity {
             items.add(new Item(R.drawable.ic_notification, L10n.tr(App.bgBridge ? "bg_off" : "bg_on"),
                     L10n.tr("bg_sub"), this::toggleBgBridge).withKey("agentConnect"));
         }
-        showSheet(L10n.tr("menu"), R.drawable.ic_menu, items, null);
+        showSheetStyled(L10n.tr("menu"), R.drawable.ic_menu, items, null, true);
     }
 
     private void reloadPanes() {
@@ -3403,8 +3726,12 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (customView != null) { hideFullscreen(); return; }
         WebView w = currentWeb();
-        if (w != null && w.canGoBack()) w.goBack();
-        else moveTaskToBack(true);
+        if (w != null && w.canGoBack()) { w.goBack(); return; }
+        if ("telegram".equals(App.mode) || "instagram".equals(App.mode)) {
+            setMode("browser");
+            return;
+        }
+        moveTaskToBack(true);
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {
@@ -3425,40 +3752,144 @@ public class MainActivity extends Activity {
         Store.saveTabs();
     }
 
-    private ImageView makeDockIcon(String btnId) {
-        if ("back".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_back, L10n.tr("back"), v -> goBack());
-        if ("forward".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_forward, L10n.tr("next"), v -> goForward());
-        if ("reload".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_reload, L10n.tr("reload"), v -> reloadCurrent());
-        if ("home".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_globe, "Home", v -> {
-            Tab t = App.activeTab();
-            if (t != null && t.wv != null) t.wv.loadDataWithBaseURL("https://speeddial.local/", speedDialHtml(), "text/html", "utf-8", null);
+    private String labelForSoulKey(String key) {
+        if ("soulCustomizer".equals(key)) return L10n.tr("soul_customizer");
+        if ("stealthEngine".equals(key)) return L10n.tr("stealth_engine");
+        if ("telegramNative".equals(key) || "telegram".equals(key)) return L10n.tr("mode_tg");
+        if ("instagramLite".equals(key) || "instagram".equals(key)) return L10n.tr("mode_ig");
+        if ("macrosVault".equals(key)) return L10n.tr("macros_vault");
+        if ("elementPicker".equals(key)) return L10n.tr("element_picker");
+        if ("recipes".equals(key)) return L10n.tr("site_recipes");
+        if ("xhrCapture".equals(key)) return L10n.tr("xhr_capture");
+        if ("splitPresets".equals(key) || "split".equals(key)) return L10n.tr("split_presets");
+        if ("aiAsk".equals(key)) return L10n.tr("ask_ai");
+        if ("aihub".equals(key)) return L10n.tr("ai_hub");
+        if ("superHub".equals(key)) return L10n.tr("super_hub");
+        if ("mediaSniffer".equals(key) || "media".equals(key)) return L10n.tr("media_sniffer");
+        if ("downloads".equals(key)) return L10n.tr("downloads");
+        if ("bookmarks".equals(key) || "bookmark".equals(key)) return L10n.tr("bookmarks");
+        if ("history".equals(key)) return L10n.tr("history");
+        if ("readerMode".equals(key) || "reader".equals(key)) return L10n.tr("read_mode");
+        if ("darkPage".equals(key)) return L10n.tr("dark_page");
+        if ("desktopSite".equals(key)) return L10n.tr("desktop_site");
+        if ("customCssJs".equals(key)) return L10n.tr("custom_injection");
+        if ("siteShield".equals(key)) return L10n.tr("site_info");
+        if ("elementBlocker".equals(key)) return L10n.tr("element_blocker");
+        if ("cleanCopy".equals(key)) return L10n.tr("clean_copy_url");
+        if ("userscripts".equals(key)) return L10n.tr("userscripts");
+        if ("tts".equals(key)) return L10n.tr("read_aloud");
+        if ("perf".equals(key)) return L10n.tr("perf_diag");
+        if ("translate".equals(key)) return L10n.tr("translate_page");
+        return key;
+    }
+
+    private String shortBadgeForKey(String key) {
+        if ("stealthEngine".equals(key)) return "🛡";
+        if ("telegramNative".equals(key)) return "✈";
+        if ("instagramLite".equals(key)) return "📷";
+        if ("downloads".equals(key) || "mediaSniffer".equals(key)) return "⬇";
+        if ("aiAsk".equals(key) || "aihub".equals(key)) return "⚡";
+        if ("bookmarks".equals(key)) return "★";
+        if ("darkPage".equals(key)) return "☾";
+        if ("elementPicker".equals(key)) return "⌖";
+        if ("recipes".equals(key)) return "⚙";
+        if ("superHub".equals(key)) return "❖";
+        return "●";
+    }
+
+    private void handleBarLongPress(final String key, final String barSource) {
+        if ("remove".equals(SoulEngine.barLongPressAction)) {
+            if ("top".equals(barSource)) {
+                SoulEngine.toggleTopBarItem(key);
+                updateBar();
+            } else {
+                SoulEngine.toggleToolbarButton(key);
+                rebuildDockLayout();
+            }
+            return;
+        }
+        if ("open_settings".equals(SoulEngine.barLongPressAction)) {
+            openSectionSettings(key);
+            return;
+        }
+        if ("top".equals(barSource)) {
+            if (!SoulEngine.longPressDragEnabled) { openSectionSettings(key); return; }
+            draggingBarKey = key;
+            draggingBarSource = "top";
+            Toast.makeText(this, L10n.tr("long_press_drag_hint"), Toast.LENGTH_SHORT).show();
+            updateBar();
+        } else {
+            if (!SoulEngine.longPressDragEnabled) { openSectionSettings(key); return; }
+            draggingBarKey = key;
+            draggingBarSource = "bottom";
+            Toast.makeText(this, L10n.tr("long_press_drag_hint"), Toast.LENGTH_SHORT).show();
+            rebuildDockLayout();
+        }
+    }
+
+    private ImageView makeDockIcon(final String btnId) {
+        int res = R.drawable.ic_menu;
+        String desc = labelForSoulKey(btnId);
+        Runnable runAct = () -> execSoulAction(btnId);
+
+        if ("back".equals(btnId)) { res = R.drawable.ic_back; runAct = this::goBack; }
+        else if ("forward".equals(btnId)) { res = R.drawable.ic_forward; runAct = this::goForward; }
+        else if ("reload".equals(btnId)) { res = R.drawable.ic_reload; runAct = this::reloadCurrent; }
+        else if ("home".equals(btnId)) {
+            res = R.drawable.ic_globe;
+            runAct = () -> { Tab t = App.activeTab(); if (t != null && t.wv != null) t.wv.loadDataWithBaseURL("https://speeddial.local/", speedDialHtml(), "text/html", "utf-8", null); };
+        } else if ("aihub".equals(btnId)) {
+            aiBtn.setOnLongClickListener(v -> { handleBarLongPress(btnId, "bottom"); return true; });
+            return aiBtn;
+        } else if ("tabs".equals(btnId)) {
+            tabsBtn.setOnLongClickListener(v -> { handleBarLongPress(btnId, "bottom"); return true; });
+            return tabsBtn;
+        }
+        else if ("bookmark".equals(btnId) || "bookmarks".equals(btnId)) { res = R.drawable.ic_star; runAct = this::bookmarkCurrent; }
+        else if ("history".equals(btnId)) { res = R.drawable.ic_history; }
+        else if ("darkPage".equals(btnId)) {
+            res = R.drawable.ic_moon;
+            runAct = () -> { Tab t = App.activeTab(); if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); } };
+        }
+        else if ("reader".equals(btnId) || "readerMode".equals(btnId)) { res = R.drawable.ic_book; }
+        else if ("media".equals(btnId) || "mediaSniffer".equals(btnId) || "downloads".equals(btnId)) { res = R.drawable.ic_download; }
+        else if ("cleanCopy".equals(btnId)) { res = R.drawable.ic_copy; }
+        else if ("elementPicker".equals(btnId)) { res = R.drawable.ic_search; }
+        else if ("recipes".equals(btnId) || "aiAsk".equals(btnId) || "instagramLite".equals(btnId) || "perf".equals(btnId)) { res = R.drawable.ic_bolt; }
+        else if ("superHub".equals(btnId) || "soulCustomizer".equals(btnId) || "macrosVault".equals(btnId) || "customCssJs".equals(btnId) || "userscripts".equals(btnId)) { res = R.drawable.ic_sliders; }
+        else if ("translate".equals(btnId) || "tts".equals(btnId)) { res = R.drawable.ic_globe; }
+        else if ("split".equals(btnId) || "splitPresets".equals(btnId)) { res = R.drawable.ic_layout; }
+        else if ("stealthEngine".equals(btnId) || "siteShield".equals(btnId) || "elementBlocker".equals(btnId)) { res = R.drawable.ic_shield; }
+        else if ("telegramNative".equals(btnId)) { res = R.drawable.ic_share; }
+        else if ("xhrCapture".equals(btnId)) { res = R.drawable.ic_link; }
+        else { res = R.drawable.ic_menu; runAct = this::showMenu; }
+
+        final Runnable finalAct = runAct;
+        ImageView iv = Theme.iconBtn(this, res, desc, v -> {
+            if (!draggingBarKey.isEmpty() && "bottom".equals(draggingBarSource)) {
+                int dst = SoulEngine.toolbarButtons.indexOf(btnId);
+                SoulEngine.moveToolbarButtonToIndex(draggingBarKey, dst);
+                draggingBarKey = "";
+                draggingBarSource = "";
+                rebuildDockLayout();
+            } else {
+                finalAct.run();
+            }
         });
-        if ("aihub".equals(btnId)) return aiBtn;
-        if ("tabs".equals(btnId)) return tabsBtn;
-        if ("bookmark".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_star, L10n.tr("bookmarks"), v -> bookmarkCurrent());
-        if ("darkPage".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_moon, L10n.tr("dark_page"), v -> {
-            Tab t = App.activeTab();
-            if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); }
+        int tint = Theme.parseColorSafe(SoulEngine.barAccentColor, Theme.TEXT);
+        boolean isDragSrc = btnId.equals(draggingBarKey) && "bottom".equals(draggingBarSource);
+        iv.setColorFilter(isDragSrc ? Color.WHITE : tint);
+        float br = Theme.menuRadiusForShape(SoulEngine.menuItemShape);
+        iv.setBackground(Theme.pressable(Theme.card(isDragSrc ? Theme.ACCENT : 0, isDragSrc ? Theme.TEXT : 0, br, this)));
+        iv.setOnLongClickListener(v -> {
+            handleBarLongPress(btnId, "bottom");
+            return true;
         });
-        if ("reader".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_book, L10n.tr("read_mode"), v -> toggleReadMode());
-        if ("media".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_download, L10n.tr("media_sniffer"), v -> mediaSnifferDialog());
-        if ("cleanCopy".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_copy, L10n.tr("clean_copy_url"), v -> copyUrl());
-        if ("elementPicker".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_search, L10n.tr("element_picker"), v -> startElementPicker());
-        if ("recipes".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_bolt, L10n.tr("site_recipes"), v -> recipesAndCliDialog("recipes"));
-        if ("superHub".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("super_hub"), v -> superAppTabDialog("notes"));
-        if ("translate".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_globe, L10n.tr("translate_page"), v -> translateDialog());
-        if ("split".equals(btnId)) return Theme.iconBtn(this, R.drawable.ic_layout, L10n.tr("split_presets"), v -> splitPresetsAndAiDialog("presets"));
-        return Theme.iconBtn(this, R.drawable.ic_menu, L10n.tr("menu"), v -> showMenu());
+        return iv;
     }
 
     /**
      * Removes a view from whatever container currently holds it.
-     *
-     * Why this is needed: makeDockIcon() hands back long-lived FIELD views (aiBtn,
-     * tabsBtn …). bar.removeAllViews() only detaches DIRECT children, so such a
-     * view can keep an old parent that lives inside a detached subtree (e.g. the
-     * previous rightIcons). Adding it again then throws
-     * "The specified child already has a parent" — which crashed onCreate.
      */
     private void rebuildDockLayout() {
         if (bar == null || pillBox == null) return;
@@ -3500,8 +3931,6 @@ public class MainActivity extends Activity {
 
     private void syncBarPosition() {
         if (root == null || bar == null || content == null) return;
-        // Detach from WHATEVER currently holds it (root, content, or a wrapper):
-        // a fixed pair of removeView calls missed the wrapper case and crashed.
         detachFromParent(bar);
         String pos = SoulEngine.barPosition;
         if ("left".equals(pos) || "right".equals(pos) || "floating".equals(pos)) {
@@ -3562,7 +3991,7 @@ public class MainActivity extends Activity {
     private void showQuickPinsMenu() {
         java.util.ArrayList<Item> items = new java.util.ArrayList<>();
         for (final String pKey : SoulEngine.quickPins) {
-            items.add(new Item(R.drawable.ic_bolt, pKey, "Pinned Quick Action", () -> execSoulAction(pKey)));
+            items.add(new Item(R.drawable.ic_bolt, labelForSoulKey(pKey), "Pinned Quick Action", () -> execSoulAction(pKey)));
         }
         items.add(new Item(R.drawable.ic_sliders, L10n.tr("soul_customizer"), L10n.tr("quick_pins"), this::soulCustomizerDialog));
         showSheet(L10n.tr("quick_pins"), R.drawable.ic_bolt, items, null);
@@ -3573,17 +4002,43 @@ public class MainActivity extends Activity {
         if ("back".equals(action)) goBack();
         else if ("forward".equals(action)) goForward();
         else if ("reload".equals(action)) reloadCurrent();
+        else if ("home".equals(action)) { Tab t = App.activeTab(); if (t != null && t.wv != null) t.wv.loadDataWithBaseURL("https://speeddial.local/", speedDialHtml(), "text/html", "utf-8", null); }
         else if ("newTab".equals(action)) { setMode("browser"); newTab("", false); }
         else if ("closeTab".equals(action)) { if (App.activeTab >= 0) closeTab(App.activeTab); }
-        else if ("openAiHub".equals(action)) openAiHub();
-        else if ("openTabs".equals(action)) tabSwitcher();
-        else if ("toggleReader".equals(action)) toggleReadMode();
-        else if ("mediaSniffer".equals(action)) mediaSnifferDialog();
+        else if ("openAiHub".equals(action) || "aihub".equals(action)) openAiHub();
+        else if ("openTabs".equals(action) || "tabs".equals(action)) tabSwitcher();
+        else if ("menu".equals(action)) showMenu();
+        else if ("toggleReader".equals(action) || "reader".equals(action) || "readerMode".equals(action)) toggleReadMode();
+        else if ("mediaSniffer".equals(action) || "media".equals(action)) mediaSnifferDialog();
+        else if ("downloads".equals(action)) downloadsDialog();
+        else if ("bookmarks".equals(action) || "bookmark".equals(action)) bookmarksDialog();
+        else if ("history".equals(action)) historyDialog();
+        else if ("stealthEngine".equals(action)) stealthDialog();
+        else if ("telegramNative".equals(action)) setMode("telegram");
+        else if ("instagramLite".equals(action)) setMode("instagram");
+        else if ("macrosVault".equals(action)) macrosVaultDialog("macros");
+        else if ("xhrCapture".equals(action)) recipesAndCliDialog("xhr");
+        else if ("darkPage".equals(action)) {
+            Tab t = App.activeTab();
+            if (t != null) { t.dark = !t.dark; Store.saveTabs(); if (t.wv != null) t.wv.evaluateJavascript("TW.setDark(" + t.dark + ")", null); }
+        }
+        else if ("desktopSite".equals(action)) {
+            Tab t = App.activeTab();
+            if (t != null) { t.desktop = !t.desktop; if (t.wv != null) { t.wv.getSettings().setUserAgentString(buildUa(baseUa, t.desktop)); t.wv.reload(); } Store.saveTabs(); }
+        }
+        else if ("customCssJs".equals(action)) customInjectionDialog();
+        else if ("siteShield".equals(action)) siteInfoDialog();
+        else if ("elementBlocker".equals(action)) elementBlockerDialog();
+        else if ("cleanCopy".equals(action)) copyUrl();
+        else if ("userscripts".equals(action)) userscriptsDialog();
+        else if ("tts".equals(action)) toggleTtsReadAloud();
+        else if ("perf".equals(action)) perfDiagnosticsDialog();
+        else if ("translate".equals(action)) translateDialog();
         else if ("soulCustomizer".equals(action)) soulCustomizerDialog();
         else if ("elementPicker".equals(action)) startElementPicker();
         else if ("recipes".equals(action)) recipesAndCliDialog("recipes");
         else if ("superHub".equals(action)) superAppTabDialog("notes");
-        else if ("splitPresets".equals(action)) splitPresetsAndAiDialog("presets");
+        else if ("splitPresets".equals(action) || "split".equals(action)) splitPresetsAndAiDialog("presets");
         else if ("aiAsk".equals(action)) splitPresetsAndAiDialog("ai");
         else if ("scrollTop".equals(action)) {
             WebView w = currentWeb();
@@ -3638,6 +4093,86 @@ public class MainActivity extends Activity {
         }
         addSafely(l, mRow);
 
+        addSafely(l, Theme.section(this, L10n.tr("item_size") + " (" + SoulEngine.menuItemSize + ")"));
+        LinearLayout szRow = new LinearLayout(this);
+        szRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(szRow, dp(4), 0, dp(4), dp(8));
+        for (final String sz : SoulEngine.ALL_ITEM_SIZES) {
+            boolean act = sz.equals(SoulEngine.menuItemSize);
+            TextView b = Theme.actionBtn(this, sz.toUpperCase(java.util.Locale.US), act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                SoulEngine.menuItemSize = sz;
+                SoulEngine.save();
+                rebuildDockLayout();
+                soulCustomizerDialog();
+            });
+            b.setTextSize(10f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(3);
+            addSafely(szRow, b, lp);
+        }
+        addSafely(l, szRow);
+
+        addSafely(l, Theme.section(this, L10n.tr("item_shape") + " (" + SoulEngine.menuItemShape + ")"));
+        LinearLayout shRow = new LinearLayout(this);
+        shRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(shRow, dp(4), 0, dp(4), dp(8));
+        for (final String sh : SoulEngine.ALL_ITEM_SHAPES) {
+            boolean act = sh.equals(SoulEngine.menuItemShape);
+            TextView b = Theme.actionBtn(this, sh, act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                SoulEngine.menuItemShape = sh;
+                SoulEngine.save();
+                rebuildDockLayout();
+                updateBar();
+                soulCustomizerDialog();
+            });
+            b.setTextSize(9.5f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(3);
+            addSafely(shRow, b, lp);
+        }
+        addSafely(l, shRow);
+
+        addSafely(l, Theme.section(this, L10n.tr("display_type")));
+        LinearLayout dtRow = new LinearLayout(this);
+        dtRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(dtRow, dp(4), 0, dp(4), dp(8));
+        for (final String dt : SoulEngine.ALL_DISPLAY_TYPES) {
+            boolean act = dt.equals(SoulEngine.menuItemDisplayType);
+            TextView b = Theme.actionBtn(this, dt.replace("_", " "), act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                SoulEngine.menuItemDisplayType = dt;
+                SoulEngine.save();
+                updateBar();
+                soulCustomizerDialog();
+            });
+            b.setTextSize(9f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(3);
+            addSafely(dtRow, b, lp);
+        }
+        addSafely(l, dtRow);
+
+        addSafely(l, Theme.section(this, L10n.tr("item_color") + " (" + SoulEngine.menuAccentColor + ")"));
+        LinearLayout clrRow = new LinearLayout(this);
+        clrRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(clrRow, dp(4), 0, dp(4), dp(8));
+        for (final String hx : new String[]{ "#0A84FF", "#30D158", "#FF9F0A", "#FF453A", "#BF5AF2", "#5AC8FA" }) {
+            boolean act = hx.equalsIgnoreCase(SoulEngine.menuAccentColor);
+            int cVal = Theme.parseColorSafe(hx, Theme.ACCENT);
+            TextView sw = Theme.actionBtn(this, act ? "✓" : "●", cVal, Color.WHITE, v -> {
+                SoulEngine.menuAccentColor = hx;
+                SoulEngine.barAccentColor = hx;
+                SoulEngine.save();
+                rebuildDockLayout();
+                updateBar();
+                soulCustomizerDialog();
+            });
+            sw.setTextSize(12f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(clrRow, sw, lp);
+        }
+        addSafely(l, clrRow);
+
         addSafely(l, Theme.section(this, L10n.tr("speed_dial_cols") + " (2-8)"));
         LinearLayout colRow = new LinearLayout(this);
         colRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -3683,10 +4218,14 @@ public class MainActivity extends Activity {
                     syncFloatingOrb();
                 }));
 
+        addRow(l, rowX(L10n.tr("pin_top_bar"), SoulEngine.topBarItems.size() + " pinned items (Unrestricted)", "▲", Theme.SUCCESS,
+                v -> topBarEditorDialog(), null));
         addRow(l, rowX(L10n.tr("toolbar_editor"), SoulEngine.toolbarButtons.size() + " buttons (No cap)", "☰", Theme.ACCENT,
                 v -> toolbarEditorDialog(), null));
         addRow(l, rowX(L10n.tr("menu_editor"), SoulEngine.menuOrder.size() + " items · " + SoulEngine.menuLayout, "≡", Theme.ACCENT,
                 v -> menuEditorDialog(), null));
+        addRow(l, rowX(L10n.tr("long_press_action"), SoulEngine.longPressAction + " · Drag=" + (SoulEngine.longPressDragEnabled ? "ON" : "OFF"), "✋", Theme.WARN,
+                v -> longPressSettingsDialog(), null));
         addRow(l, rowX(L10n.tr("quick_pins"), SoulEngine.quickPins.size() + " pinned", "⚡", Theme.SUCCESS,
                 v -> quickPinsEditorDialog(), null));
         addRow(l, rowX(L10n.tr("gestures"), SoulEngine.gestureRight + " / " + SoulEngine.gestureLeft, "⇄", Theme.ACCENT,
@@ -3703,17 +4242,50 @@ public class MainActivity extends Activity {
             rebuildDockLayout();
             syncBarPosition();
             syncFloatingOrb();
+            updateBar();
             Toast.makeText(this, L10n.tr("done"), Toast.LENGTH_SHORT).show();
             dismissSheet();
         }, L10n.tr("close"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cardDialog(body);
     }
 
+    private void topBarEditorDialog() {
+        LinearLayout l = dialogList();
+        addSafely(l, Theme.section(this, "Active Top Bar Items (Tap ↑ Move Up)"));
+        for (final String item : new ArrayList<>(SoulEngine.topBarItems)) {
+            addRow(l, rowX(labelForSoulKey(item), item + " (Active on Top Bar)", "↑", Theme.SUCCESS,
+                    v -> { SoulEngine.toggleTopBarItem(item); updateBar(); topBarEditorDialog(); },
+                    v -> { SoulEngine.moveTopBarItem(item, -1); updateBar(); topBarEditorDialog(); }));
+        }
+        addSafely(l, Theme.section(this, "Add / Toggle Any Option to Top Bar"));
+        for (final String b : SoulEngine.ALL_TOOLBAR_BUTTONS) {
+            boolean on = SoulEngine.topBarItems.contains(b);
+            addSetting(l, switchRow(labelForSoulKey(b), b, on, checked -> {
+                SoulEngine.toggleTopBarItem(b);
+                updateBar();
+            }));
+        }
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("pin_top_bar"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
     private void toolbarEditorDialog() {
         LinearLayout l = dialogList();
+        addSafely(l, Theme.section(this, "Active Bottom Bar Order (Tap row to reorder ↑)"));
+        for (final String act : new ArrayList<>(SoulEngine.toolbarButtons)) {
+            addRow(l, rowX(labelForSoulKey(act), act, "↑", Theme.ACCENT,
+                    v -> { SoulEngine.moveToolbarButton(act, -1); rebuildDockLayout(); toolbarEditorDialog(); },
+                    v -> { SoulEngine.toggleTopBarItem(act); updateBar(); Toast.makeText(this, L10n.tr("pin_top_bar"), Toast.LENGTH_SHORT).show(); }));
+        }
+        addSafely(l, Theme.section(this, "All Available Options & Sections (Unrestricted)"));
         for (final String b : SoulEngine.ALL_TOOLBAR_BUTTONS) {
             boolean on = SoulEngine.toolbarButtons.contains(b);
-            addSetting(l, switchRow(b, on ? "Active (Tap row or toggle)" : "Hidden", on, checked -> {
+            addSetting(l, switchRow(labelForSoulKey(b), on ? "Active on Bottom Bar" : "Tap to Add", on, checked -> {
                 SoulEngine.toggleToolbarButton(b);
                 rebuildDockLayout();
             }));
@@ -3727,11 +4299,44 @@ public class MainActivity extends Activity {
         cardDialog(body);
     }
 
+    private void longPressSettingsDialog() {
+        LinearLayout l = dialogList();
+        addSetting(l, switchRow("Enable Interactive Long-Press Drag & Reorder", L10n.tr("long_press_drag_hint"), SoulEngine.longPressDragEnabled, on -> {
+            SoulEngine.longPressDragEnabled = on;
+            SoulEngine.save();
+        }));
+        addSafely(l, Theme.section(this, "Menu Item Long-Press Action"));
+        for (final String act : SoulEngine.ALL_LONG_PRESS_ACTIONS) {
+            boolean sel = act.equals(SoulEngine.longPressAction);
+            addRow(l, rowX(act, sel ? L10n.tr("state_on") : "Tap to select", sel ? "✓" : "○", sel ? Theme.ACCENT : Theme.MUTED, v -> {
+                SoulEngine.longPressAction = act;
+                SoulEngine.save();
+                longPressSettingsDialog();
+            }, null));
+        }
+        addSafely(l, Theme.section(this, "Top / Bottom Bar Icon Long-Press"));
+        for (final String ba : SoulEngine.ALL_BAR_LONG_PRESS_ACTIONS) {
+            boolean sel = ba.equals(SoulEngine.barLongPressAction);
+            addRow(l, rowX(ba, sel ? L10n.tr("state_on") : "Tap to select", sel ? "✓" : "○", sel ? Theme.SUCCESS : Theme.MUTED, v -> {
+                SoulEngine.barLongPressAction = ba;
+                SoulEngine.save();
+                longPressSettingsDialog();
+            }, null));
+        }
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("long_press_action"), R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, Theme.rule(this));
+        addSafely(body, footer(L10n.tr("done"), () -> { dismissSheet(); soulCustomizerDialog(); }, null, null),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
     private void quickPinsEditorDialog() {
         LinearLayout l = dialogList();
         for (final String a : SoulEngine.ALL_MENU_ITEMS) {
             boolean pinned = SoulEngine.quickPins.contains(a);
-            addSetting(l, switchRow(a, pinned ? "Pinned to Orb / Quick Bar" : "Tap to Pin", pinned, checked -> {
+            addSetting(l, switchRow(labelForSoulKey(a), pinned ? "Pinned to Orb / Quick Bar" : "Tap to Pin", pinned, checked -> {
                 SoulEngine.toggleQuickPin(a);
             }));
         }
@@ -3748,7 +4353,8 @@ public class MainActivity extends Activity {
         LinearLayout l = dialogList();
         for (final String m : SoulEngine.menuOrder) {
             boolean vis = !SoulEngine.hiddenMenuItems.contains(m);
-            LinearLayout r = rowX(m, vis ? L10n.tr("state_on") : L10n.tr("state_off"),
+            LinearLayout r = rowX(labelForSoulKey(m),
+                    (vis ? L10n.tr("state_on") : L10n.tr("state_off")) + " · Top=" + (SoulEngine.topBarItems.contains(m) ? "✓" : "–") + " · Bot=" + (SoulEngine.toolbarButtons.contains(m) ? "✓" : "–"),
                     vis ? "↑ Move Up" : "○ Hidden", vis ? Theme.SUCCESS : Theme.MUTED,
                     v -> { SoulEngine.toggleHiddenMenuItem(m); menuEditorDialog(); },
                     v -> { SoulEngine.moveMenuItem(m, -1); menuEditorDialog(); });
@@ -3863,7 +4469,10 @@ public class MainActivity extends Activity {
         rebuildDockLayout();
         syncBarPosition();
         syncFloatingOrb();
+        syncFullscreenBars("telegram".equals(App.mode), "instagram".equals(App.mode));
         if ("aihub".equals(App.mode)) renderAiHubScreen();
+        if ("telegram".equals(App.mode)) renderTelegramScreen();
+        if ("instagram".equals(App.mode)) renderInstagramScreen();
         WebView w = currentWeb();
         if (w != null) {
             String cur = w.getUrl();
@@ -4729,18 +5338,18 @@ public class MainActivity extends Activity {
     }
 
     private void openSectionSettings(String key) {
-        if ("stealth".equals(key)) { stealthDialog(); return; }
+        if ("stealth".equals(key) || "stealthEngine".equals(key)) { stealthDialog(); return; }
         if ("downloads".equals(key) || "mediaSniffer".equals(key)) { transferSettingsDialog(); return; }
-        if ("telegram".equals(key)) { telegramSettingsDialog(); return; }
-        if ("instagram".equals(key)) { instagramSettingsDialog(); return; }
-        if ("macros".equals(key)) { macrosVaultDialog("macros"); return; }
+        if ("telegram".equals(key) || "telegramNative".equals(key)) { telegramSettingsDialog(); return; }
+        if ("instagram".equals(key) || "instagramLite".equals(key)) { instagramSettingsDialog(); return; }
+        if ("macros".equals(key) || "macrosVault".equals(key)) { macrosVaultDialog("macros"); return; }
         if ("soulCustomizer".equals(key) || "darkPage".equals(key)) { soulCustomizerDialog(); return; }
         if ("elementPicker".equals(key) || "elementBlocker".equals(key)) { elementBlockerDialog(); return; }
         if ("recipes".equals(key) || "xhrCapture".equals(key)) { recipesAndCliDialog("recipes"); return; }
         if ("splitPresets".equals(key) || "aiAsk".equals(key)) { splitPresetsAndAiDialog("presets"); return; }
         if ("superHub".equals(key)) { superAppTabDialog("notes"); return; }
         if ("customCssJs".equals(key)) { customInjectionDialog(); return; }
-        if ("siteShield".equals(key)) { siteInfoDialog(); return; }
+        if ("siteShield".equals(key) || "cleanCopy".equals(key)) { siteInfoDialog(); return; }
         if ("userscripts".equals(key)) { userscriptsDialog(); return; }
         if ("perf".equals(key)) { perfDiagnosticsDialog(); return; }
         if ("readerMode".equals(key)) { textSizeDialog(); return; }
@@ -4816,7 +5425,7 @@ public class MainActivity extends Activity {
 
     private void telegramSettingsDialog() {
         LinearLayout l = dialogList();
-        addSafely(l, Theme.section(this, "Telegram Transport Mode"));
+        addSafely(l, Theme.section(this, L10n.tr("telegraph") + " · Transport Mode"));
         LinearLayout mRow = new LinearLayout(this);
         mRow.setOrientation(LinearLayout.HORIZONTAL);
         Theme.pad(mRow, dp(4), 0, dp(4), dp(8));
@@ -4833,22 +5442,74 @@ public class MainActivity extends Activity {
         }
         addSafely(l, mRow);
 
-        addSafely(l, Theme.section(this, "Bot API Token (@BotFather)"));
-        final EditText tokInp = field(TelegramHub.botToken, "123456:ABC-DEF...", false);
-        addSafely(l, tokInp);
+        addSetting(l, switchRow(L10n.tr("fullscreen_mode"), "Hide top/bottom browser chrome in Telegram", TelegramHub.tgFullscreen, on -> {
+            TelegramHub.tgFullscreen = on;
+            TelegramHub.saveConfig();
+            syncFullscreenBars("telegram".equals(App.mode), "instagram".equals(App.mode));
+        }));
+        addSetting(l, switchRow(L10n.tr("ghost_mode"), "Hide read receipts, online status & typing indicator", TelegramHub.ghostMode, on -> {
+            TelegramHub.ghostMode = on;
+            TelegramHub.saveConfig();
+            if (App.tgWebPane.wv != null) App.tgWebPane.wv.evaluateJavascript(TelegramHub.buildTelegraphWebJs(), null);
+        }));
+        addSetting(l, switchRow(L10n.tr("shell_cache"), "Persist Telegram Web bundles on disk & delta-sync only changed assets", TelegramHub.shellCacheEnabled, on -> {
+            TelegramHub.shellCacheEnabled = on;
+            TelegramHub.saveConfig();
+        }));
+        addSetting(l, switchRow("Lite Media Saver (Text-first)", "Optimized for ARMv7 2GB RAM", TelegramHub.liteMedia, on -> {
+            TelegramHub.liteMedia = on;
+            TelegramHub.saveConfig();
+        }));
 
-        addSafely(l, Theme.section(this, "TDLib (armeabi-v7a libtdjson.so: " + (TelegramHub.probeTdlib(this) ? "LOADED ✓" : "Not present") + ")"));
-        final EditText apiIdInp = field(TelegramHub.apiId, "api_id (optional for TDLib)", false);
-        final EditText apiHashInp = field(TelegramHub.apiHash, "api_hash (optional for TDLib)", false);
+        addSafely(l, Theme.section(this, "Voice Playback Speed (" + TelegramHub.voiceSpeed + "x)"));
+        LinearLayout vsRow = new LinearLayout(this);
+        vsRow.setOrientation(LinearLayout.HORIZONTAL);
+        Theme.pad(vsRow, dp(4), 0, dp(4), dp(8));
+        for (final float sp : new float[]{ 1.0f, 1.25f, 1.5f, 2.0f }) {
+            boolean act = Math.abs(TelegramHub.voiceSpeed - sp) < 0.05f;
+            TextView b = Theme.actionBtn(this, sp + "x", act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.MUTED, v -> {
+                TelegramHub.voiceSpeed = sp;
+                TelegramHub.saveConfig();
+                if (App.tgWebPane.wv != null) App.tgWebPane.wv.evaluateJavascript(TelegramHub.buildTelegraphWebJs(), null);
+                telegramSettingsDialog();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = dp(4);
+            addSafely(vsRow, b, lp);
+        }
+        addSafely(l, vsRow);
+
+        org.json.JSONObject cStats = WebShellCache.statsJson(this);
+        addRow(l, rowX(L10n.tr("delta_sync") + " (TG Shell Cache)", cStats.optInt("tgFiles", 0) + " files · " + cStats.optLong("tgKb", 0) + " KB · Hits " + cStats.optInt("cacheHits", 0), "↻", Theme.SUCCESS, v -> {
+            new Thread(() -> {
+                org.json.JSONObject r = WebShellCache.deltaSyncChannel(this, "tg");
+                App.main.post(() -> Toast.makeText(this, "TG Delta Sync: " + r.optInt("updated", 0) + "/" + r.optInt("checked", 0) + " updated", Toast.LENGTH_SHORT).show());
+            }, "tg-delta").start();
+        }, v -> {
+            WebShellCache.clearChannel(this, "tg");
+            Toast.makeText(this, L10n.tr("clear_shell_cache"), Toast.LENGTH_SHORT).show();
+            telegramSettingsDialog();
+        }));
+
+        addRow(l, rowX(L10n.tr("multi_account"), TelegramHub.accountsJson().length() + " profiles", "👤", Theme.ACCENT, v -> multiAccountTgDialog(), null));
+        addRow(l, rowX(L10n.tr("bookmarks_msgs") + " & " + L10n.tr("auto_reply"), TelegramHub.bookmarksJson().length() + " saved · " + TelegramHub.autoRepliesJson().length() + " rules", "★", Theme.SUCCESS, v -> telegraphExtrasDialog(), null));
+
+        addSafely(l, Theme.section(this, "Hidden Chats PIN Lock & Credentials"));
+        final EditText pinInp = field(TelegramHub.hiddenPin, "PIN for Hidden Chats (optional)", false);
+        final EditText tokInp = field(TelegramHub.botToken, "Bot Token (123456:ABC-DEF...)", false);
+        final EditText apiIdInp = field(TelegramHub.apiId, "api_id (TDLib: " + (TelegramHub.probeTdlib(this) ? "LOADED ✓" : "Not present") + ")", false);
+        final EditText apiHashInp = field(TelegramHub.apiHash, "api_hash (optional)", false);
+        addSafely(l, pinInp);
+        addSafely(l, tokInp);
         addSafely(l, apiIdInp);
         addSafely(l, apiHashInp);
-        addSetting(l, switchRow("Lite Media Saver (Text-first)", "Optimized for ARMv7 2GB RAM", TelegramHub.liteMedia, on -> { TelegramHub.liteMedia = on; TelegramHub.saveConfig(); }));
 
         LinearLayout body = Theme.sheet(this);
-        addSafely(body, Theme.header(this, L10n.tr("tg_native"), R.drawable.ic_share, v -> dismissSheet()));
+        addSafely(body, Theme.header(this, L10n.tr("telegraph"), R.drawable.ic_share, v -> dismissSheet()));
         addSafely(body, scroll(l));
         addSafely(body, Theme.rule(this));
         addSafely(body, footer(L10n.tr("save"), () -> {
+            TelegramHub.hiddenPin = pinInp.getText().toString().trim();
             TelegramHub.botToken = tokInp.getText().toString().trim();
             TelegramHub.apiId = apiIdInp.getText().toString().trim();
             TelegramHub.apiHash = apiHashInp.getText().toString().trim();
@@ -4860,11 +5521,125 @@ public class MainActivity extends Activity {
         cardDialog(body);
     }
 
+    private void multiAccountTgDialog() {
+        LinearLayout l = dialogList();
+        org.json.JSONArray accs = TelegramHub.accountsJson();
+        for (int i = 0; i < accs.length(); i++) {
+            final org.json.JSONObject a = accs.optJSONObject(i);
+            if (a == null) continue;
+            final String aid = a.optString("id", "");
+            boolean cur = aid.equals(TelegramHub.activeAccountId);
+            addRow(l, rowX((cur ? "✓ " : "") + a.optString("label", aid), a.optString("mode", "bot").toUpperCase(java.util.Locale.US), "⇄", cur ? Theme.SUCCESS : Theme.ACCENT, v -> {
+                TelegramHub.switchAccount(aid);
+                dismissSheet();
+                if ("telegram".equals(App.mode)) renderTelegramScreen();
+            }, null));
+        }
+        addSafely(l, Theme.section(this, "+ Add Telegram Account Profile"));
+        final EditText lblInp = field("", "Profile Label (e.g. Work / Channel Bot)", false);
+        final EditText tkInp = field("", "Bot Token (optional for Web mode)", false);
+        addSafely(l, lblInp);
+        addSafely(l, tkInp);
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, L10n.tr("multi_account"), R.drawable.ic_share, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, footer(L10n.tr("add"), () -> {
+            org.json.JSONObject created = TelegramHub.addAccount(lblInp.getText().toString(), TelegramHub.preferredMode, tkInp.getText().toString(), TelegramHub.apiId, TelegramHub.apiHash, "");
+            TelegramHub.switchAccount(created.optString("id", ""));
+            multiAccountTgDialog();
+        }, L10n.tr("close"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
+    private void telegraphExtrasDialog() {
+        LinearLayout l = dialogList();
+        addSafely(l, Theme.section(this, L10n.tr("bookmarks_msgs")));
+        org.json.JSONArray bms = TelegramHub.bookmarksJson();
+        if (bms.length() == 0) addSafely(l, Theme.text(this, "Long-press or tap any message to bookmark", Theme.MUTED, 11.5f));
+        for (int i = 0; i < bms.length(); i++) {
+            final org.json.JSONObject b = bms.optJSONObject(i);
+            if (b == null) continue;
+            addRow(l, rowX(b.optString("sender", "Saved"), b.optString("text", ""), "➤", Theme.ACCENT, v -> {
+                new Thread(() -> {
+                    try { TelegramHub.forwardNoQuote(TelegramHub.activeChatId, b.optString("text", "")); } catch (Exception ignored) {}
+                }).start();
+                Toast.makeText(this, L10n.tr("forward_no_quote") + " ✓", Toast.LENGTH_SHORT).show();
+            }, v -> {
+                TelegramHub.toggleBookmarkMsg(b.optString("sender", ""), b.optString("text", ""), b.optString("chatId", ""));
+                telegraphExtrasDialog();
+            }));
+        }
+        addSafely(l, Theme.section(this, L10n.tr("auto_reply")));
+        final EditText kwInp = field("", "Keyword (e.g. price)", false);
+        final EditText repInp = field("", "Auto-reply text", false);
+        addSafely(l, kwInp);
+        addSafely(l, repInp);
+        org.json.JSONArray ars = TelegramHub.autoRepliesJson();
+        for (int i = 0; i < ars.length(); i++) {
+            final org.json.JSONObject r = ars.optJSONObject(i);
+            if (r == null) continue;
+            addRow(l, rowX("If: " + r.optString("keyword", ""), "Reply: " + r.optString("reply", ""), "✕", Theme.DANGER, null, v -> {
+                try {
+                    TelegramHub.actionJson(this, new JSONObject().put("op", "deleteAutoReply").put("id", r.optString("id", "")));
+                    telegraphExtrasDialog();
+                } catch (Exception ignored) {}
+            }));
+        }
+        LinearLayout body = Theme.sheet(this);
+        addSafely(body, Theme.header(this, "Telegraph Tools", R.drawable.ic_sliders, v -> dismissSheet()));
+        addSafely(body, scroll(l));
+        addSafely(body, footer(L10n.tr("add") + " Rule", () -> {
+            try {
+                TelegramHub.actionJson(this, new JSONObject().put("op", "addAutoReply")
+                        .put("keyword", kwInp.getText().toString()).put("reply", repInp.getText().toString()));
+                telegraphExtrasDialog();
+            } catch (Exception ignored) {}
+        }, L10n.tr("close"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardDialog(body);
+    }
+
     private void instagramSettingsDialog() {
         LinearLayout l = dialogList();
+        addSetting(l, switchRow(L10n.tr("fullscreen_mode"), "Hide top/bottom browser chrome in Instagram", App.instaFullscreen, on -> {
+            App.instaFullscreen = on; Store.saveSettings();
+            syncFullscreenBars("telegram".equals(App.mode), "instagram".equals(App.mode));
+        }));
+        addSetting(l, switchRow(L10n.tr("ghost_mode") + " (Master)", "Anonymous Story, DM & Typing Shield", App.instaGhostMode, on -> {
+            App.instaGhostMode = on; Store.saveSettings(); injectInstaLiteJs();
+        }));
+        addSetting(l, switchRow(L10n.tr("story_no_seen"), "Blocks stories/seen requests silently", App.instaStoryNoSeen, on -> {
+            App.instaStoryNoSeen = on; Store.saveSettings(); injectInstaLiteJs();
+        }));
+        addSetting(l, switchRow(L10n.tr("dm_no_seen"), "Blocks mark_thread_seen in Direct Messages", App.instaDmNoSeen, on -> {
+            App.instaDmNoSeen = on; Store.saveSettings(); injectInstaLiteJs();
+        }));
+        addSetting(l, switchRow(L10n.tr("hide_typing"), "Suppresses typing & live heartbeats", App.instaHideTyping, on -> {
+            App.instaHideTyping = on; Store.saveSettings(); injectInstaLiteJs();
+        }));
+        addSetting(l, switchRow(L10n.tr("copy_caption"), "Quick copy bio, captions & comments", App.instaCopyHelper, on -> {
+            App.instaCopyHelper = on; Store.saveSettings(); injectInstaLiteJs();
+        }));
+        addSetting(l, switchRow(L10n.tr("hd_dp"), "Full-res photo/reel & HD profile pic extractor", App.instaHdDp, on -> {
+            App.instaHdDp = on; Store.saveSettings();
+        }));
         addSetting(l, switchRow("Clean Feed (Hide Suggested/Sponsored)", "Strips algorithmic upsells & nagging banners", App.instaCleanFeed, on -> { App.instaCleanFeed = on; Store.saveSettings(); injectInstaLiteJs(); }));
         addSetting(l, switchRow("Disable Video Autoplay", "Huge RAM/battery saver on ARMv7 2GB phones", App.instaNoAutoplay, on -> { App.instaNoAutoplay = on; Store.saveSettings(); injectInstaLiteJs(); }));
         addSetting(l, switchRow("Data Saver Mode", "Preload metadata=none on inline videos", App.instaDataSaver, on -> { App.instaDataSaver = on; Store.saveSettings(); injectInstaLiteJs(); }));
+        addSetting(l, switchRow(L10n.tr("shell_cache"), "Persist IG Web JS/CSS shell on disk & delta-sync only changed bundles", App.instaShellCache, on -> { App.instaShellCache = on; Store.saveSettings(); }));
+        addSetting(l, switchRow("Instander Developer Options", "Show debug experiments badge inside feed", App.instaDevOptions, on -> { App.instaDevOptions = on; Store.saveSettings(); injectInstaLiteJs(); }));
+
+        org.json.JSONObject cStats = WebShellCache.statsJson(this);
+        addRow(l, rowX(L10n.tr("delta_sync") + " (IG Shell Cache)", cStats.optInt("igFiles", 0) + " files · " + cStats.optLong("igKb", 0) + " KB · Ghost blocked " + cStats.optInt("ghostBlocked", 0), "↻", Theme.SUCCESS, v -> {
+            new Thread(() -> {
+                org.json.JSONObject r = WebShellCache.deltaSyncChannel(this, "ig");
+                App.main.post(() -> Toast.makeText(this, "IG Delta Sync: " + r.optInt("updated", 0) + "/" + r.optInt("checked", 0) + " updated", Toast.LENGTH_SHORT).show());
+            }, "ig-delta").start();
+        }, v -> {
+            WebShellCache.clearChannel(this, "ig");
+            Toast.makeText(this, L10n.tr("clear_shell_cache"), Toast.LENGTH_SHORT).show();
+            instagramSettingsDialog();
+        }));
+
         addRow(l, rowX("Clear Instagram Cookies", "Sign out & reset session", "🧹", Theme.DANGER, v -> {
             CookieManager.getInstance().setCookie("https://www.instagram.com", "sessionid=; Max-Age=0");
             if (App.instaPane.wv != null) App.instaPane.wv.reload();
@@ -4872,7 +5647,7 @@ public class MainActivity extends Activity {
             dismissSheet();
         }, null));
         LinearLayout body = Theme.sheet(this);
-        addSafely(body, Theme.header(this, L10n.tr("ig_lite"), R.drawable.ic_bolt, v -> dismissSheet()));
+        addSafely(body, Theme.header(this, L10n.tr("instander"), R.drawable.ic_bolt, v -> dismissSheet()));
         addSafely(body, scroll(l));
         addSafely(body, Theme.rule(this));
         addSafely(body, footer(L10n.tr("done"), null, null, null),
@@ -4987,203 +5762,325 @@ public class MainActivity extends Activity {
 
     void renderTelegramScreen() {
         telegramBox.removeAllViews();
+        syncFullscreenBars("telegram".equals(App.mode), "instagram".equals(App.mode));
+
+        FrameLayout outer = new FrameLayout(this);
+        outer.setBackgroundColor(Theme.BG);
+
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackgroundColor(Theme.BG);
-        Theme.pad(wrap, dp(10), dp(6), dp(10), dp(6));
 
-        LinearLayout hdr = new LinearLayout(this);
-        hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Theme.text(this, "Telegram " + ("web".equals(TelegramHub.preferredMode) ? "Web" : "Native (" + TelegramHub.preferredMode.toUpperCase(java.util.Locale.US) + ")"), Theme.TEXT, 14f);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        addSafely(hdr, title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView syncBtn = Theme.actionBtn(this, "↻ Sync", Theme.SURFACE2, Theme.ACCENT, v -> {
-            new Thread(() -> {
-                try {
-                    org.json.JSONObject r = TelegramHub.syncUpdates();
-                    App.main.post(() -> {
-                        Toast.makeText(this, r.optBoolean("ok", false) ? ("Synced +" + r.optInt("added", 0)) : r.optString("error", "Err"), Toast.LENGTH_SHORT).show();
-                        renderTelegramScreen();
-                    });
-                } catch (Exception e) {
-                    App.main.post(() -> Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_SHORT).show());
-                }
-            }, "tg-sync").start();
-        });
-        syncBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        syncBtn.setTextSize(11.5f);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.rightMargin = dp(6);
-        addSafely(hdr, syncBtn, slp);
-        ImageView cfg = Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> telegramSettingsDialog());
-        addSafely(hdr, cfg);
-        addSafely(wrap, hdr);
-
-        if ("web".equals(TelegramHub.preferredMode)) {
-            WebView tgw = baseWebView(false, new WebOwner() {
-                @Override public boolean desktop() { return false; }
-                @Override public boolean dark() { return Theme.DARK; }
-                @Override public String label() { return "tgweb"; }
-                @Override public void finished(WebView w, String url) {}
-                @Override public void recover() { renderTelegramScreen(); }
-            });
-            tgw.loadUrl("https://web.telegram.org/k/");
-            addSafely(wrap, tgw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-            addSafely(telegramBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            return;
-        }
-
-        if (TelegramHub.botToken == null || TelegramHub.botToken.trim().isEmpty()) {
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(Theme.card(Theme.SURFACE2, Theme.BORDER, 16, this));
-            Theme.pad(card, dp(14), dp(14), dp(14), dp(14));
-            addSafely(card, Theme.text(this, "Pure Native Telegram Client (Zero WebView RAM)", Theme.TEXT, 13.5f));
-            addSafely(card, Theme.text(this, "Enter Bot Token from @BotFather or configure libtdjson.so in Settings ⚙", Theme.MUTED, 11.5f));
-            final EditText tok = field("", "Bot Token (123456:ABC...)", false);
-            addSafely(card, tok);
-            LinearLayout actRow = new LinearLayout(this);
-            actRow.setOrientation(LinearLayout.HORIZONTAL);
-            TextView connect = Theme.actionBtn(this, "Connect Bot ✓", Theme.ACCENT, Color.WHITE, v -> {
-                TelegramHub.botToken = tok.getText().toString().trim();
+        if (!TelegramHub.tgFullscreen) {
+            LinearLayout hdr = new LinearLayout(this);
+            hdr.setOrientation(LinearLayout.HORIZONTAL);
+            hdr.setGravity(Gravity.CENTER_VERTICAL);
+            Theme.pad(hdr, dp(10), dp(6), dp(8), dp(4));
+            TextView title = Theme.text(this, "Telegraph " + ("web".equals(TelegramHub.preferredMode) ? "Web" : TelegramHub.preferredMode.toUpperCase(java.util.Locale.US)), Theme.TEXT, 13.5f);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            addSafely(hdr, title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addSafely(hdr, Theme.chip(this, TelegramHub.ghostMode ? "👻 Ghost" : "● Live", TelegramHub.ghostMode ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
+                TelegramHub.ghostMode = !TelegramHub.ghostMode;
                 TelegramHub.saveConfig();
-                new Thread(() -> {
-                    try {
-                        org.json.JSONObject r = TelegramHub.verifyBot();
-                        App.main.post(() -> {
-                            Toast.makeText(this, r.optBoolean("ok", false) ? ("Connected " + TelegramHub.botUsername) : "Check token", Toast.LENGTH_SHORT).show();
-                            renderTelegramScreen();
-                        });
-                    } catch (Exception ignored) {}
-                }).start();
-            });
-            TextView webSw = Theme.actionBtn(this, "Web K Mode", Theme.SURFACE, Theme.TEXT, v -> {
-                TelegramHub.preferredMode = "web";
-                TelegramHub.saveConfig();
-                renderTelegramScreen();
-            });
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            clp.rightMargin = dp(6);
-            addSafely(actRow, connect, clp);
-            addSafely(actRow, webSw, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            addSafely(card, actRow);
-            addSafely(wrap, card);
-        }
-
-        android.widget.HorizontalScrollView chatScroll = new android.widget.HorizontalScrollView(this);
-        chatScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout chatStrip = new LinearLayout(this);
-        chatStrip.setOrientation(LinearLayout.HORIZONTAL);
-        Theme.pad(chatStrip, 0, dp(6), 0, dp(6));
-        addSafely(chatStrip, Theme.chip(this, "+ Chat/Channel", Theme.SUCCESS, Theme.SURFACE2, v -> {
-            EditText cidInp = field("", "@channel or numeric chat_id", false);
-            LinearLayout b = Theme.sheet(this);
-            addSafely(b, Theme.header(this, "Add Telegram Chat", R.drawable.ic_plus, x -> dismissSheet()));
-            addSafely(b, cidInp);
-            addSafely(b, footer(L10n.tr("add"), () -> {
-                String c = cidInp.getText().toString().trim();
-                if (!c.isEmpty()) {
-                    TelegramHub.upsertChat(c, c, "chat");
-                    TelegramHub.activeChatId = c;
-                    TelegramHub.saveConfig();
-                }
-                dismissSheet();
-                renderTelegramScreen();
-            }, L10n.tr("cancel"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            cardDialog(b);
-        }));
-        org.json.JSONArray chats = TelegramHub.chatsJson();
-        for (int i = 0; i < chats.length(); i++) {
-            final org.json.JSONObject c = chats.optJSONObject(i);
-            if (c == null) continue;
-            final String cid = c.optString("id", "");
-            boolean act = cid.equals(TelegramHub.activeChatId);
-            addSafely(chatStrip, Theme.chip(this, c.optString("title", cid), act ? Color.WHITE : Theme.TEXT, act ? Theme.ACCENT : Theme.SURFACE2, v -> {
-                TelegramHub.activeChatId = cid;
-                TelegramHub.saveConfig();
+                if (App.tgWebPane.wv != null) App.tgWebPane.wv.evaluateJavascript(TelegramHub.buildTelegraphWebJs(), null);
                 renderTelegramScreen();
             }));
+            addSafely(hdr, Theme.chip(this, "↻ Sync", Theme.ACCENT, Theme.SURFACE2, v -> {
+                new Thread(() -> {
+                    try {
+                        org.json.JSONObject r = "web".equals(TelegramHub.preferredMode)
+                                ? WebShellCache.deltaSyncChannel(this, "tg")
+                                : TelegramHub.syncUpdates();
+                        App.main.post(() -> {
+                            Toast.makeText(this, r.optBoolean("ok", false) ? ("Synced ✓") : r.optString("error", "Err"), Toast.LENGTH_SHORT).show();
+                            renderTelegramScreen();
+                        });
+                    } catch (Exception e) {
+                        App.main.post(() -> Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_SHORT).show());
+                    }
+                }, "tg-sync").start();
+            }));
+            addSafely(hdr, Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> telegramSettingsDialog()));
+            addSafely(wrap, hdr);
         }
-        addSafely(chatScroll, chatStrip);
-        addSafely(wrap, chatScroll);
 
-        ScrollView msgScroll = new ScrollView(this);
-        LinearLayout msgCol = new LinearLayout(this);
-        msgCol.setOrientation(LinearLayout.VERTICAL);
-        Theme.pad(msgCol, dp(4), dp(4), dp(4), dp(8));
-        org.json.JSONArray msgs = TelegramHub.messagesJson(TelegramHub.activeChatId);
-        if (msgs.length() == 0) {
-            TextView empty = Theme.text(this, "No messages yet in " + (TelegramHub.activeChatId.isEmpty() ? "all chats" : TelegramHub.activeChatId) + ". Tap Sync ↻ or send below.", Theme.MUTED, 12f);
-            Theme.pad(empty, dp(10), dp(14), dp(10), dp(14));
-            addSafely(msgCol, empty);
-        } else {
-            for (int i = Math.max(0, msgs.length() - 60); i < msgs.length(); i++) {
-                org.json.JSONObject m = msgs.optJSONObject(i);
-                if (m == null) continue;
-                boolean out = m.optBoolean("outgoing", false);
-                LinearLayout bbl = new LinearLayout(this);
-                bbl.setOrientation(LinearLayout.VERTICAL);
-                bbl.setBackground(Theme.card(out ? Theme.ACCENT_SOFT : Theme.SURFACE2, Theme.BORDER_SUBTLE, 14, this));
-                Theme.pad(bbl, dp(10), dp(7), dp(10), dp(7));
-                addSafely(bbl, Theme.text(this, m.optString("sender", "User"), out ? Theme.ACCENT : Theme.SUCCESS, 10.5f));
-                addSafely(bbl, Theme.text(this, m.optString("text", ""), Theme.TEXT, 13f));
-                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                mlp.gravity = out ? Gravity.RIGHT : Gravity.LEFT;
-                mlp.setMargins(out ? dp(40) : dp(2), dp(3), out ? dp(2) : dp(40), dp(3));
-                addSafely(msgCol, bbl, mlp);
+        if ("web".equals(TelegramHub.preferredMode)) {
+            if (App.tgWebPane.wv == null) {
+                App.tgWebPane.wv = baseWebView(false, new WebOwner() {
+                    @Override public boolean desktop() { return false; }
+                    @Override public boolean dark() { return Theme.DARK; }
+                    @Override public String label() { return "tgweb"; }
+                    @Override public void finished(WebView w, String url) {
+                        App.tgWebPane.lastUrl = url;
+                        w.evaluateJavascript(TelegramHub.buildTelegraphWebJs(), null);
+                    }
+                    @Override public void recover() { App.tgWebPane.wv = null; renderTelegramScreen(); }
+                });
+                App.tgWebPane.wv.loadUrl("https://web.telegram.org/k/");
+            } else {
+                App.tgWebPane.wv.evaluateJavascript(TelegramHub.buildTelegraphWebJs(), null);
             }
-        }
-        addSafely(msgScroll, msgCol);
-        addSafely(wrap, msgScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            addSafely(wrap, App.tgWebPane.wv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            // Native Telegraph Categorized Tabs Strip
+            android.widget.HorizontalScrollView catScroll = new android.widget.HorizontalScrollView(this);
+            catScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout catRow = new LinearLayout(this);
+            catRow.setOrientation(LinearLayout.HORIZONTAL);
+            Theme.pad(catRow, dp(8), dp(4), dp(8), dp(4));
+            String[][] cats = new String[][]{
+                { "all", "All" }, { "unread", "Unread" }, { "personal", "Personal" },
+                { "channels", "Channels" }, { "groups", "Groups" }, { "bots", "Bots" },
+                { "favorites", "★ Favs" }, { "hidden", TelegramHub.hiddenUnlocked ? "🔓 Hidden" : "🔒 Hidden" }
+            };
+            for (final String[] ct : cats) {
+                boolean act = ct[0].equals(TelegramHub.activeCategory);
+                addSafely(catRow, Theme.chip(this, ct[1], act ? Color.WHITE : Theme.MUTED, act ? Theme.ACCENT : Theme.SURFACE2, v -> {
+                    if ("hidden".equals(ct[0]) && !TelegramHub.hiddenUnlocked && !TelegramHub.hiddenPin.isEmpty()) {
+                        final EditText pinBox = field("", "Enter Hidden Chats PIN", true);
+                        LinearLayout b = Theme.sheet(this);
+                        addSafely(b, Theme.header(this, L10n.tr("hidden_chats"), R.drawable.ic_shield, x -> dismissSheet()));
+                        addSafely(b, pinBox);
+                        addSafely(b, footer("Unlock", () -> {
+                            if (TelegramHub.hiddenPin.equals(pinBox.getText().toString().trim())) {
+                                TelegramHub.hiddenUnlocked = true;
+                                TelegramHub.activeCategory = "hidden";
+                                TelegramHub.saveConfig();
+                                dismissSheet();
+                                renderTelegramScreen();
+                            } else {
+                                Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show();
+                            }
+                        }, L10n.tr("cancel"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                        cardDialog(b);
+                        return;
+                    }
+                    TelegramHub.activeCategory = ct[0];
+                    TelegramHub.saveConfig();
+                    renderTelegramScreen();
+                }));
+            }
+            addSafely(catScroll, catRow);
+            addSafely(wrap, catScroll);
 
-        LinearLayout comp = new LinearLayout(this);
-        comp.setOrientation(LinearLayout.HORIZONTAL);
-        comp.setGravity(Gravity.CENTER_VERTICAL);
-        Theme.pad(comp, 0, dp(4), 0, 0);
-        final EditText msgInp = field("", "Message " + (TelegramHub.activeChatId.isEmpty() ? "@chat" : TelegramHub.activeChatId) + "…", false);
-        TextView sendBtn = Theme.actionBtn(this, "Send ➤", Theme.ACCENT, Color.WHITE, v -> {
-            final String txt = msgInp.getText().toString().trim();
-            if (txt.isEmpty()) return;
-            msgInp.setText("");
-            new Thread(() -> {
-                try {
-                    org.json.JSONObject r = TelegramHub.sendMessage(TelegramHub.activeChatId, txt);
-                    App.main.post(() -> {
-                        if (!r.optBoolean("ok", false)) Toast.makeText(this, r.optString("description", r.optString("error", "Send failed")), Toast.LENGTH_SHORT).show();
-                        renderTelegramScreen();
+            if (TelegramHub.botToken == null || TelegramHub.botToken.trim().isEmpty()) {
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setBackground(Theme.card(Theme.SURFACE2, Theme.BORDER, 16, this));
+                Theme.pad(card, dp(12), dp(10), dp(12), dp(10));
+                addSafely(card, Theme.text(this, "Telegraph Client (Bot API / TDLib / Cached Web K)", Theme.TEXT, 13f));
+                final EditText tok = field("", "Bot Token (123456:ABC...)", false);
+                addSafely(card, tok);
+                LinearLayout actRow = new LinearLayout(this);
+                actRow.setOrientation(LinearLayout.HORIZONTAL);
+                TextView connect = Theme.actionBtn(this, "Connect Bot ✓", Theme.ACCENT, Color.WHITE, v -> {
+                    TelegramHub.botToken = tok.getText().toString().trim();
+                    TelegramHub.saveConfig();
+                    new Thread(() -> {
+                        try {
+                            org.json.JSONObject r = TelegramHub.verifyBot();
+                            App.main.post(() -> {
+                                Toast.makeText(this, r.optBoolean("ok", false) ? ("Connected " + TelegramHub.botUsername) : "Check token", Toast.LENGTH_SHORT).show();
+                                renderTelegramScreen();
+                            });
+                        } catch (Exception ignored) {}
+                    }).start();
+                });
+                TextView webSw = Theme.actionBtn(this, "Telegraph Web K", Theme.SURFACE, Theme.TEXT, v -> {
+                    TelegramHub.preferredMode = "web";
+                    TelegramHub.saveConfig();
+                    renderTelegramScreen();
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                clp.rightMargin = dp(6);
+                addSafely(actRow, connect, clp);
+                addSafely(actRow, webSw, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                addSafely(card, actRow);
+                LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cardLp.setMargins(dp(10), dp(4), dp(10), dp(4));
+                addSafely(wrap, card, cardLp);
+            }
+
+            android.widget.HorizontalScrollView chatScroll = new android.widget.HorizontalScrollView(this);
+            chatScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout chatStrip = new LinearLayout(this);
+            chatStrip.setOrientation(LinearLayout.HORIZONTAL);
+            Theme.pad(chatStrip, dp(8), dp(4), dp(8), dp(4));
+            addSafely(chatStrip, Theme.chip(this, "+ Chat", Theme.SUCCESS, Theme.SURFACE2, v -> {
+                EditText cidInp = field("", "@channel or numeric chat_id", false);
+                LinearLayout b = Theme.sheet(this);
+                addSafely(b, Theme.header(this, "Add Telegram Chat", R.drawable.ic_plus, x -> dismissSheet()));
+                addSafely(b, cidInp);
+                addSafely(b, footer(L10n.tr("add"), () -> {
+                    String c = cidInp.getText().toString().trim();
+                    if (!c.isEmpty()) {
+                        TelegramHub.upsertChat(c, c, "chat");
+                        TelegramHub.activeChatId = c;
+                        TelegramHub.saveConfig();
+                    }
+                    dismissSheet();
+                    renderTelegramScreen();
+                }, L10n.tr("cancel"), null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                cardDialog(b);
+            }));
+            java.util.List<org.json.JSONObject> chats = TelegramHub.filterChatsByCategory(TelegramHub.activeCategory);
+            for (final org.json.JSONObject c : chats) {
+                final String cid = c.optString("id", "");
+                boolean act = cid.equals(TelegramHub.activeChatId);
+                String prefix = TelegramHub.isFavChat(cid) ? "★ " : "";
+                TextView chChip = Theme.chip(this, prefix + c.optString("title", cid), act ? Color.WHITE : Theme.TEXT, act ? Theme.ACCENT : Theme.SURFACE2, v -> {
+                    TelegramHub.activeChatId = cid;
+                    TelegramHub.saveConfig();
+                    renderTelegramScreen();
+                });
+                chChip.setOnLongClickListener(v -> {
+                    TelegramHub.toggleFavChatDirect(cid);
+                    renderTelegramScreen();
+                    return true;
+                });
+                addSafely(chatStrip, chChip);
+            }
+            addSafely(chatScroll, chatStrip);
+            addSafely(wrap, chatScroll);
+
+            ScrollView msgScroll = new ScrollView(this);
+            LinearLayout msgCol = new LinearLayout(this);
+            msgCol.setOrientation(LinearLayout.VERTICAL);
+            Theme.pad(msgCol, dp(8), dp(4), dp(8), dp(8));
+            org.json.JSONArray msgs = TelegramHub.messagesJson(TelegramHub.activeChatId);
+            int bubbleAccentCol = Theme.parseColorSafe(TelegramHub.bubbleAccent, Theme.ACCENT);
+            if (msgs.length() == 0) {
+                TextView empty = Theme.text(this, "No messages yet in " + (TelegramHub.activeChatId.isEmpty() ? TelegramHub.activeCategory : TelegramHub.activeChatId) + ". Tap ↻ Sync or send below.", Theme.MUTED, 12f);
+                Theme.pad(empty, dp(10), dp(14), dp(10), dp(14));
+                addSafely(msgCol, empty);
+            } else {
+                for (int i = Math.max(0, msgs.length() - 60); i < msgs.length(); i++) {
+                    final org.json.JSONObject m = msgs.optJSONObject(i);
+                    if (m == null) continue;
+                    boolean out = m.optBoolean("outgoing", false);
+                    final String mSender = m.optString("sender", "User");
+                    final String mText = m.optString("text", "");
+                    LinearLayout bbl = new LinearLayout(this);
+                    bbl.setOrientation(LinearLayout.VERTICAL);
+                    int outBg = (bubbleAccentCol & 0x00FFFFFF) | 0x33000000;
+                    bbl.setBackground(Theme.card(out ? outBg : Theme.SURFACE2, Theme.BORDER_SUBTLE, 14, this));
+                    Theme.pad(bbl, dp(10), dp(7), dp(10), dp(7));
+                    addSafely(bbl, Theme.text(this, mSender, out ? bubbleAccentCol : Theme.SUCCESS, 10.5f));
+                    addSafely(bbl, Theme.text(this, mText, Theme.TEXT, 13f));
+                    bbl.setOnLongClickListener(v -> {
+                        LinearLayout b = Theme.sheet(this);
+                        addSafely(b, Theme.header(this, "Telegraph Message Actions", R.drawable.ic_share, x -> dismissSheet()));
+                        LinearLayout col = dialogList();
+                        addRow(col, rowX(L10n.tr("forward_no_quote"), "Send without original sender quote", "➤", Theme.ACCENT, x -> {
+                            dismissSheet();
+                            new Thread(() -> {
+                                try { TelegramHub.forwardNoQuote(TelegramHub.activeChatId, mText); } catch (Exception ignored) {}
+                                App.main.post(() -> { Toast.makeText(this, L10n.tr("forward_no_quote") + " ✓", Toast.LENGTH_SHORT).show(); renderTelegramScreen(); });
+                            }).start();
+                        }, null));
+                        addRow(col, rowX(L10n.tr("bookmarks_msgs"), "Save/Remove Bookmark", "★", Theme.SUCCESS, x -> {
+                            TelegramHub.toggleBookmarkMsg(mSender, mText, TelegramHub.activeChatId);
+                            dismissSheet();
+                            Toast.makeText(this, "Saved ✓", Toast.LENGTH_SHORT).show();
+                        }, null));
+                        addRow(col, rowX(L10n.tr("sel_copy"), "Copy message text", "📋", Theme.TEXT, x -> {
+                            ProTools.setClipboardText(this, mText);
+                            dismissSheet();
+                        }, null));
+                        addSafely(b, scroll(col));
+                        cardDialog(b);
+                        return true;
                     });
-                } catch (Exception e) {
-                    App.main.post(() -> Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_SHORT).show());
+                    LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    mlp.gravity = out ? Gravity.RIGHT : Gravity.LEFT;
+                    mlp.setMargins(out ? dp(40) : dp(2), dp(3), out ? dp(2) : dp(40), dp(3));
+                    addSafely(msgCol, bbl, mlp);
                 }
-            }, "tg-send").start();
-        });
-        addSafely(comp, msgInp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        addSafely(comp, sendBtn);
-        addSafely(wrap, comp);
-        addSafely(telegramBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            addSafely(msgScroll, msgCol);
+            addSafely(wrap, msgScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            LinearLayout comp = new LinearLayout(this);
+            comp.setOrientation(LinearLayout.HORIZONTAL);
+            comp.setGravity(Gravity.CENTER_VERTICAL);
+            Theme.pad(comp, dp(8), dp(4), dp(8), dp(8));
+            final EditText msgInp = field("", "Message " + (TelegramHub.activeChatId.isEmpty() ? "@chat" : TelegramHub.activeChatId) + "…", false);
+            TextView sendBtn = Theme.actionBtn(this, "Send ➤", Theme.ACCENT, Color.WHITE, v -> {
+                final String txt = msgInp.getText().toString().trim();
+                if (txt.isEmpty()) return;
+                msgInp.setText("");
+                new Thread(() -> {
+                    try {
+                        org.json.JSONObject r = TelegramHub.sendMessage(TelegramHub.activeChatId, txt);
+                        App.main.post(() -> {
+                            if (!r.optBoolean("ok", false)) Toast.makeText(this, r.optString("description", r.optString("error", "Send failed")), Toast.LENGTH_SHORT).show();
+                            renderTelegramScreen();
+                        });
+                    } catch (Exception e) {
+                        App.main.post(() -> Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_SHORT).show());
+                    }
+                }, "tg-send").start();
+            });
+            addSafely(comp, msgInp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addSafely(comp, sendBtn);
+            addSafely(wrap, comp);
+        }
+
+        addSafely(outer, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (TelegramHub.tgFullscreen) {
+            LinearLayout fsBar = new LinearLayout(this);
+            fsBar.setOrientation(LinearLayout.HORIZONTAL);
+            fsBar.setGravity(Gravity.CENTER_VERTICAL);
+            fsBar.setBackground(Theme.glassCapsule(this, 20));
+            Theme.pad(fsBar, dp(6), dp(4), dp(6), dp(4));
+            addSafely(fsBar, Theme.chip(this, "✕", Color.WHITE, Theme.DANGER, v -> setMode("browser")));
+            addSafely(fsBar, Theme.chip(this, TelegramHub.ghostMode ? "👻" : "●", TelegramHub.ghostMode ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
+                TelegramHub.ghostMode = !TelegramHub.ghostMode; TelegramHub.saveConfig();
+                if (App.tgWebPane.wv != null) App.tgWebPane.wv.evaluateJavascript(TelegramHub.buildTelegraphWebJs(), null);
+                renderTelegramScreen();
+            }));
+            addSafely(fsBar, Theme.chip(this, "☰", Theme.TEXT, Theme.SURFACE2, v -> showMenu()));
+            addSafely(fsBar, Theme.chip(this, "⚙", Theme.ACCENT, Theme.SURFACE2, v -> telegramSettingsDialog()));
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.gravity = Gravity.TOP | Gravity.RIGHT;
+            flp.setMargins(dp(10), dp(10), dp(10), dp(10));
+            addSafely(outer, fsBar, flp);
+        }
+
+        addSafely(telegramBox, outer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     void renderInstagramScreen() {
         instaBox.removeAllViews();
+        syncFullscreenBars("telegram".equals(App.mode), "instagram".equals(App.mode));
+
+        FrameLayout outer = new FrameLayout(this);
+        outer.setBackgroundColor(Theme.BG);
+
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackgroundColor(Theme.BG);
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        Theme.pad(top, dp(10), dp(4), dp(8), dp(4));
-        top.setBackgroundColor(Theme.SURFACE);
-        TextView title = Theme.text(this, "Instagram Lite", Theme.TEXT, 13.5f);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        addSafely(top, title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        addSafely(top, Theme.chip(this, App.instaCleanFeed ? "Clean ✓" : "Clean ○", App.instaCleanFeed ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
-            App.instaCleanFeed = !App.instaCleanFeed; Store.saveSettings(); injectInstaLiteJs(); renderInstagramScreen();
-        }));
-        addSafely(top, Theme.chip(this, "⬇ Save Media", Theme.ACCENT, Theme.SURFACE2, v -> extractInstagramMedia()));
-        addSafely(top, Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> instagramSettingsDialog()));
-        addSafely(wrap, top);
+        if (!App.instaFullscreen) {
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            Theme.pad(top, dp(10), dp(4), dp(8), dp(4));
+            top.setBackgroundColor(Theme.SURFACE);
+            TextView title = Theme.text(this, "Instander Pro", Theme.TEXT, 13.5f);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            addSafely(top, title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addSafely(top, Theme.chip(this, App.instaGhostMode ? "👻 Ghost ✓" : "Ghost ○", App.instaGhostMode ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
+                App.instaGhostMode = !App.instaGhostMode; Store.saveSettings(); injectInstaLiteJs(); renderInstagramScreen();
+            }));
+            addSafely(top, Theme.chip(this, "⬇ HD", Theme.ACCENT, Theme.SURFACE2, v -> extractInstagramMedia()));
+            addSafely(top, Theme.chip(this, "⛶", Theme.TEXT, Theme.SURFACE2, v -> {
+                App.instaFullscreen = true; Store.saveSettings(); renderInstagramScreen();
+            }));
+            addSafely(top, Theme.iconBtn(this, R.drawable.ic_sliders, L10n.tr("settings"), v -> instagramSettingsDialog()));
+            addSafely(wrap, top);
+        }
 
         if (App.instaPane.wv == null) {
             App.instaPane.wv = baseWebView(false, new WebOwner() {
@@ -5201,32 +6098,74 @@ public class MainActivity extends Activity {
         }
         addSafely(wrap, App.instaPane.wv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setBackgroundColor(Theme.SURFACE);
-        Theme.pad(nav, dp(6), dp(4), dp(6), dp(6));
-        String[][] tabs = new String[][]{
-            { "feed", "🏠 Feed", "https://www.instagram.com/" },
-            { "explore", "🔍 Search", "https://www.instagram.com/explore/" },
-            { "reels", "🎬 Reels", "https://www.instagram.com/reels/" },
-            { "dm", "💬 DMs", "https://www.instagram.com/direct/inbox/" },
-            { "saved", "👤 Profile", "https://www.instagram.com/accounts/edit/" }
-        };
-        for (final String[] tb : tabs) {
-            boolean act = tb[0].equals(App.instaActiveTab);
-            TextView b = Theme.actionBtn(this, tb[1], act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.TEXT, v -> {
-                App.instaActiveTab = tb[0];
-                if (App.instaPane.wv != null) App.instaPane.wv.loadUrl(tb[2]);
-                renderInstagramScreen();
-            });
-            b.setTextSize(10.5f);
-            b.setPadding(dp(4), dp(8), dp(4), dp(8));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            blp.rightMargin = dp(3);
-            addSafely(nav, b, blp);
+        if (!App.instaFullscreen) {
+            LinearLayout nav = new LinearLayout(this);
+            nav.setOrientation(LinearLayout.HORIZONTAL);
+            nav.setBackgroundColor(Theme.SURFACE);
+            Theme.pad(nav, dp(6), dp(4), dp(6), dp(6));
+            String[][] tabs = new String[][]{
+                { "feed", "🏠 Feed", "https://www.instagram.com/" },
+                { "explore", "🔍 Search", "https://www.instagram.com/explore/" },
+                { "reels", "🎬 Reels", "https://www.instagram.com/reels/" },
+                { "dm", "💬 DMs", "https://www.instagram.com/direct/inbox/" },
+                { "saved", "👤 Profile", "https://www.instagram.com/accounts/edit/" }
+            };
+            for (final String[] tb : tabs) {
+                boolean act = tb[0].equals(App.instaActiveTab);
+                TextView b = Theme.actionBtn(this, tb[1], act ? Theme.ACCENT : Theme.SURFACE2, act ? Color.WHITE : Theme.TEXT, v -> {
+                    App.instaActiveTab = tb[0];
+                    if (App.instaPane.wv != null) App.instaPane.wv.loadUrl(tb[2]);
+                    renderInstagramScreen();
+                });
+                b.setTextSize(10.5f);
+                b.setPadding(dp(4), dp(8), dp(4), dp(8));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                blp.rightMargin = dp(3);
+                addSafely(nav, b, blp);
+            }
+            addSafely(wrap, nav);
         }
-        addSafely(wrap, nav);
-        addSafely(instaBox, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        addSafely(outer, wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (App.instaFullscreen) {
+            LinearLayout fsBar = new LinearLayout(this);
+            fsBar.setOrientation(LinearLayout.HORIZONTAL);
+            fsBar.setGravity(Gravity.CENTER_VERTICAL);
+            fsBar.setBackground(Theme.glassCapsule(this, 20));
+            Theme.pad(fsBar, dp(6), dp(4), dp(6), dp(4));
+            addSafely(fsBar, Theme.chip(this, "✕", Color.WHITE, Theme.DANGER, v -> setMode("browser")));
+            addSafely(fsBar, Theme.chip(this, "⬇ HD", Color.WHITE, Theme.ACCENT, v -> extractInstagramMedia()));
+            addSafely(fsBar, Theme.chip(this, "📋", Theme.TEXT, Theme.SURFACE2, v -> copyInstaBioOrCaption()));
+            addSafely(fsBar, Theme.chip(this, App.instaGhostMode ? "👻" : "●", App.instaGhostMode ? Theme.SUCCESS : Theme.MUTED, Theme.SURFACE2, v -> {
+                App.instaGhostMode = !App.instaGhostMode; Store.saveSettings(); injectInstaLiteJs(); renderInstagramScreen();
+            }));
+            addSafely(fsBar, Theme.chip(this, "☰", Theme.TEXT, Theme.SURFACE2, v -> showMenu()));
+            addSafely(fsBar, Theme.chip(this, "⚙", Theme.ACCENT, Theme.SURFACE2, v -> instagramSettingsDialog()));
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.gravity = Gravity.TOP | Gravity.RIGHT;
+            flp.setMargins(dp(10), dp(10), dp(10), dp(10));
+            addSafely(outer, fsBar, flp);
+        }
+
+        addSafely(instaBox, outer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void copyInstaBioOrCaption() {
+        WebView w = App.instaPane.wv;
+        if (w == null) return;
+        String js = "(function(){try{var s=window.getSelection?window.getSelection().toString():'';if(s)return s;var b=document.querySelector('header section,article h1,article span[dir=auto]');return b?(b.innerText||'').trim():'';}catch(e){return '';}})()";
+        w.evaluateJavascript(js, val -> {
+            try {
+                String txt = new org.json.JSONArray("[" + val + "]").optString(0, "").trim();
+                if (!txt.isEmpty()) {
+                    ProTools.setClipboardText(this, txt);
+                    Toast.makeText(this, L10n.tr("copy_caption") + " ✓", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, L10n.tr("nothing_selected"), Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception ignored) {}
+        });
     }
 
     private static String instaUrlForTab(String tab) {
@@ -5241,6 +6180,16 @@ public class MainActivity extends Activity {
         WebView w = App.instaPane.wv;
         if (w == null) return;
         StringBuilder js = new StringBuilder("(function(){try{");
+        js.append("window.__igGhost=").append(App.instaGhostMode ? "true" : "false").append(";");
+        js.append("window.__igStoryNoSeen=").append(App.instaStoryNoSeen ? "true" : "false").append(";");
+        js.append("window.__igDmNoSeen=").append(App.instaDmNoSeen ? "true" : "false").append(";");
+        js.append("window.__igHideTyping=").append(App.instaHideTyping ? "true" : "false").append(";");
+        js.append("if(!window.__igInstanderHook){window.__igInstanderHook=1;");
+        js.append("var origF=window.fetch;if(origF){window.fetch=function(u,o){try{var s=String(u||'');")
+          .append("if(window.__igGhost){if((window.__igStoryNoSeen&&(s.indexOf('stories/seen')>=0||s.indexOf('mark_seen')>=0))||(window.__igDmNoSeen&&s.indexOf('mark_thread_seen')>=0)||(window.__igHideTyping&&(s.indexOf('typing')>=0||s.indexOf('send_action')>=0))){return Promise.resolve(new Response('{}',{status:200}));}}")
+          .append("}catch(e){}return origF.apply(this,arguments);};}");
+        js.append("if(navigator.sendBeacon){var ob=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){var s=String(u||'');if(window.__igGhost&&(s.indexOf('seen')>=0||s.indexOf('logging_client_events')>=0))return true;return ob(u,d);};}");
+        js.append("}");
         if (App.instaCleanFeed) {
             js.append("var st=document.getElementById('__tw_ig_css')||document.createElement('style');st.id='__tw_ig_css';")
               .append("st.textContent='a[href*=\"app_store\"],[role=\"dialog\"] a[href*=\"get_the_app\"],div[data-visualcompletion=\"ignore\"] button[aria-label*=\"app\"]{display:none!important}';")
@@ -5250,6 +6199,9 @@ public class MainActivity extends Activity {
         if (App.instaNoAutoplay || App.instaDataSaver) {
             js.append("document.querySelectorAll('video').forEach(function(v){v.preload='none';v.autoplay=false;v.removeAttribute('autoplay');if(!v.paused&&!v.__twPlay){v.pause();}});");
         }
+        if (App.instaCopyHelper) {
+            js.append("document.documentElement.style.webkitUserSelect='text';document.documentElement.style.userSelect='text';");
+        }
         js.append("}catch(e){}})();");
         try { w.evaluateJavascript(js.toString(), null); } catch (Throwable ignored) {}
     }
@@ -5257,7 +6209,7 @@ public class MainActivity extends Activity {
     private void extractInstagramMedia() {
         WebView w = App.instaPane.wv;
         if (w == null) return;
-        String js = "(function(){var out=[];document.querySelectorAll('video,article img[src]').forEach(function(el){var u=el.currentSrc||el.src||'';if(u&&u.indexOf('http')===0&&u.indexOf('s150x150')<0)out.push(u);});return JSON.stringify(out.slice(0,12));})()";
+        String js = "(function(){var out=[],seen={};function add(u){if(!u||u.indexOf('http')!==0||seen[u])return;seen[u]=1;out.push(u);}function bestSrc(img){var ss=img.getAttribute('srcset')||'';if(ss){var parts=ss.split(',');var last=(parts[parts.length-1]||'').trim().split(' ')[0];if(last)return last;}return img.currentSrc||img.src||'';}document.querySelectorAll('video').forEach(function(v){add(v.currentSrc||v.src);});document.querySelectorAll('article img,header img').forEach(function(el){var u=bestSrc(el);if(u&&u.indexOf('s150x150')<0)add(u);});return JSON.stringify(out.slice(0,12));})()";
         w.evaluateJavascript(js, val -> {
             try {
                 String unq = new org.json.JSONArray("[" + val + "]").optString(0, "[]");
@@ -5269,11 +6221,12 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < Math.min(3, arr.length()); i++) {
                     String u = arr.optString(i, "");
                     if (!u.isEmpty()) {
-                        TransferEngine.startDownload(this, u, "ig_" + System.currentTimeMillis() + "_" + i + (u.contains(".mp4") ? ".mp4" : ".jpg"),
-                                w.getUrl(), CookieManager.getInstance().getCookie(u), baseUa, u.contains(".mp4") ? "video/mp4" : "image/jpeg", TransferEngine.defaultThreads);
+                        boolean vid = u.contains(".mp4");
+                        TransferEngine.startDownload(this, u, "instander_" + System.currentTimeMillis() + "_" + i + (vid ? ".mp4" : ".jpg"),
+                                w.getUrl(), CookieManager.getInstance().getCookie(u), baseUa, vid ? "video/mp4" : "image/jpeg", TransferEngine.defaultThreads);
                     }
                 }
-                Toast.makeText(this, "⬇ Turbo Downloading " + Math.min(3, arr.length()) + " IG items", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "⬇ Instander HQ Downloading " + Math.min(3, arr.length()) + " items", Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
                 Toast.makeText(this, L10n.tr("no_media"), Toast.LENGTH_SHORT).show();
             }
